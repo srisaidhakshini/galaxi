@@ -233,7 +233,6 @@ try {
     "failed · exit 1",
   );
   await page.locator(".command-card > summary").click();
-  await page.getByText("Command output", { exact: true }).click();
   await expect(page.locator(".command-card")).toContainText(
     "A real check failure",
   );
@@ -261,12 +260,12 @@ try {
   );
   await page.getByRole("tab", { name: "Checks", exact: true }).click();
   await expect(page.locator(".command-card .badge")).toContainText("exit 0");
-  await page.getByRole("button", { name: "Return to latest turn →" }).click();
+  await page.getByRole("button", { name: "Return to latest turn" }).click();
   await expect(
     page.getByRole("combobox", { name: "Recorded turn" }),
   ).toHaveValue("");
   // Switch houses through the management list; the selected source must change too.
-  await page.getByRole("tab", { name: "Habitats", exact: true }).click();
+  await page.getByRole("tab", { name: "Houses", exact: true }).click();
   await page.locator(".habitat-card").filter({ hasText: "beta house" }).click();
   await expect(page.locator(".watched-chat")).toHaveAttribute(
     "data-thread-id",
@@ -288,7 +287,7 @@ try {
   await expect(page.locator(".watch-summary [role=alert]")).toContainText(
     "connection dropped",
   );
-  await page.getByRole("tab", { name: "Habitats", exact: true }).click();
+  await page.getByRole("tab", { name: "Houses", exact: true }).click();
   await page
     .locator(".habitat-card")
     .filter({ hasText: "stopped house" })

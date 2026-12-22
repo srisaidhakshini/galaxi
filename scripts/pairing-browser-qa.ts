@@ -159,9 +159,11 @@ try {
     fullPage: true,
   });
   await remotePage.goto(website);
-  await expect(remotePage).toHaveTitle("Galaxi — A place for your projects");
+  await expect(remotePage).toHaveTitle(
+    "Galaxi: a village for your Codex chats",
+  );
   await expect(
-    remotePage.getByRole("heading", { name: "Connect your village." }),
+    remotePage.getByRole("heading", { name: "Connect your village" }),
   ).toBeVisible();
   await expect(
     remotePage.getByRole("textbox", { name: "Companion address", exact: true }),
@@ -219,7 +221,7 @@ try {
     .locator(".project-nav")
     .filter({ hasText: "Pairing QA project" })
     .click();
-  await remotePage.getByRole("tab", { name: "Habitats", exact: true }).click();
+  await remotePage.getByRole("tab", { name: "Houses", exact: true }).click();
   await expect(remotePage.locator(".new-habitat")).toHaveCount(0);
   await expect(remotePage.locator(".composer")).toHaveCount(0);
   const mutationStatus = await remotePage.evaluate(async (base) => {
@@ -268,7 +270,7 @@ try {
   });
   await localPage.getByRole("button", { name: "Revoke", exact: true }).click();
   await expect(
-    remotePage.getByRole("heading", { name: "Connect your village." }),
+    remotePage.getByRole("heading", { name: "Connect your village" }),
   ).toBeVisible({ timeout: 15000 });
   await expect(remotePage.getByRole("status")).toContainText(
     "expired or revoked",
@@ -283,7 +285,7 @@ try {
     .getByRole("button", { name: "Disconnect browser", exact: true })
     .click();
   await expect(
-    remotePage.getByRole("heading", { name: "Connect your village." }),
+    remotePage.getByRole("heading", { name: "Connect your village" }),
   ).toBeVisible();
   // Approve prompt permission locally without copying a code. No model call is made.
   await remotePage

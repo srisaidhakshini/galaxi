@@ -35,7 +35,7 @@ try {
     .click();
   await expect(p.locator(".watch-summary")).toBeVisible();
   await p
-    .getByRole("button", { name: "◉ Watch Codex chat", exact: true })
+    .getByRole("button", { name: "Watch Codex chat", exact: true })
     .click();
   await p.getByRole("textbox", { name: "Codex chat ID" }).fill(threadId);
   await p.getByRole("button", { name: "Watch this chat", exact: true }).click();

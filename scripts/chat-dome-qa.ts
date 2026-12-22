@@ -51,7 +51,7 @@ try {
       listed.map((c: any) => c.id).sort(),
     );
     await page.locator(".project-nav").filter({ hasText: "galaxi" }).click();
-    await page.getByRole("tab", { name: "Habitats", exact: true }).click();
+    await page.getByRole("tab", { name: "Houses", exact: true }).click();
     await page
       .locator(".habitat-card")
       .filter({ hasText: "Teach me tech concepts" })

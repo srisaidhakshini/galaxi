@@ -6,7 +6,7 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("http://127.0.0.1:4310");
   await page.locator(".project-nav").filter({ hasText: "galaxi" }).click();
-  await page.getByRole("tab", { name: "Habitats", exact: true }).click();
+  await page.getByRole("tab", { name: "Houses", exact: true }).click();
   await page.locator(".habitat-card").first().click();
   await page
     .getByRole("button", { name: "Focus district", exact: false })

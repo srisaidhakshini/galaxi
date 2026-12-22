@@ -45,7 +45,10 @@ try {
     await page
       .getByRole("textbox", { name: "Required verification commands" })
       .fill("node verify.cjs");
-    await page.getByRole("button", { name: "Connect repository →" }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Connect repository" })
+      .click();
   } else {
     await page
       .getByRole("button", { name: /QA Workshop/ })

@@ -7,18 +7,16 @@ try {
     .getByRole("button", { name: /QA Workshop/ })
     .first()
     .click();
-  await expect(
-    page.getByRole("button", { name: "Start task ↗" }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start task" })).toBeVisible();
   await page
     .getByRole("textbox", { name: "Coding task" })
     .fill(
       "Read README.md and summarize it. Do not modify files. This is a disposable browser execution and cancellation test.",
     );
-  await expect(page.getByRole("button", { name: "Start task ↗" })).toBeEnabled({
+  await expect(page.getByRole("button", { name: "Start task" })).toBeEnabled({
     timeout: 60000,
   });
-  await page.getByRole("button", { name: "Start task ↗" }).click();
+  await page.getByRole("button", { name: "Start task" }).click();
   await expect
     .poll(
       async () => {

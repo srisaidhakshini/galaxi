@@ -39,7 +39,7 @@ try {
     join(fixture, "profile"),
   );
   const page = await app.firstWindow({ timeout: 60000 });
-  await expect(page).toHaveTitle("Galaxi — A place for your projects", {
+  await expect(page).toHaveTitle("Galaxi: a village for your Codex chats", {
     timeout: 60000,
   });
   await expect(
@@ -75,7 +75,7 @@ try {
     .getByRole("button", { name: "Connect repository", exact: false })
     .click();
   await page
-    .getByRole("button", { name: "Choose project folder…", exact: true })
+    .getByRole("button", { name: "Choose folder", exact: true })
     .click();
   await expect(page.locator('input[name="path"]')).toHaveValue(
     join(fixture, "project"),
