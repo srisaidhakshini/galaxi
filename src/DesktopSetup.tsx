@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { CompanionClient } from "./companionClient";
 import { beginConnection, takeConnection } from "./connectionHandoff";
+import { Mark } from "./House";
 
 declare global {
   interface Window {
@@ -69,39 +70,30 @@ export function AutomaticConnect({
         );
         if (!popup) throw Error("Allow pop-ups for Galaxi, then try again.");
       }
-      setMessage(
-        "Approve the connection in your companion window. No code to copy.",
-      );
+      setMessage("Now approve the connection in your companion window.");
     } catch (e) {
       setMessage(e instanceof Error ? e.message : String(e));
     }
   }
   return (
     <div className="automatic-connect">
-      <h2>Your projects stay on your computer.</h2>
-      <p>
-        Install the free Windows companion once, sign in to your own Codex
-        account, and choose a project. Your account’s usage limits apply.
-      </p>
       <a
-        className="connect-open"
+        className="primary connect-open"
         href="https://github.com/srisaidhakshini/galaxi-companion/releases/latest/download/Galaxi-Setup.exe"
       >
         Download for Windows
       </a>
-      <p>
-        <small>
-          Windows 10/11 · x64 · no Node.js or terminal setup. Git must be
-          installed for repository work.
-        </small>
-      </p>
       <button
         type="button"
-        className="primary connect-submit"
+        className="connect-submit"
         onClick={() => request(true)}
       >
-        Connect installed companion →
+        Connect installed companion
       </button>
+      <p>
+        Windows 10 or 11, 64-bit. You need Git and your own Codex account, and
+        its usage limits apply.
+      </p>
       <button
         type="button"
         className="text-button"
@@ -173,13 +165,15 @@ export function ApproveBrowser() {
   return (
     <main className="companion-gate">
       <section className="companion-card">
-        <span className="connect-brand">✦ GALAXI</span>
+        <span className="connect-brand">
+          <Mark size={22} /> galaxi
+        </span>
         <h1>Connect this browser?</h1>
         {valid ? (
           <>
             <p>
-              Only approve a connection you started yourself. This website will
-              see activity for registered projects:
+              Only approve this if you started it yourself. The website will see
+              activity in all your connected projects.
             </p>
             <div className="connect-notice">
               <strong>{origin}</strong>
@@ -221,7 +215,7 @@ export function ApproveBrowser() {
               disabled={!ready || busy}
               onClick={() => void approve()}
             >
-              {busy ? "Connecting…" : "Allow connection"}
+              {busy ? "Connecting" : "Allow connection"}
             </button>
             <button type="button" onClick={() => window.close()}>
               Cancel
@@ -251,11 +245,8 @@ export function DesktopSetup({
   if (!window.galaxiDesktop || authenticated) return null;
   return (
     <div className="desktop-setup">
-      <strong>Welcome to Galaxi</strong>
-      <p>
-        Sign in to your own Codex account to start. Your account’s usage limits
-        apply; Galaxi does not provide unlimited AI usage.
-      </p>
+      <strong>Sign in to Codex to begin</strong>
+      <p>Galaxi uses your own Codex account and its usage limits.</p>
       <button
         className="primary"
         disabled={busy}
@@ -273,7 +264,7 @@ export function DesktopSetup({
           }
         }}
       >
-        {busy ? "Opening sign-in…" : "Sign in with ChatGPT"}
+        {busy ? "Opening sign-in" : "Sign in with ChatGPT"}
       </button>
       {url && (
         <p>Finish signing in in your browser, then select Reconnect runtime.</p>

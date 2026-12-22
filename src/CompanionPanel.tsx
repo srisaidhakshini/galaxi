@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { companionAddress } from "./companionClient";
 import { AutomaticConnect } from "./DesktopSetup";
 import { VillageWelcome } from "./VillageWelcome";
+import { Icon } from "./Icon";
+import { when } from "./houses";
 
 export function ConnectCompanion({
   reason,
@@ -24,19 +26,14 @@ export function ConnectCompanion({
     <main className="companion-gate village-gate">
       <VillageWelcome />
       <section className="companion-card" aria-labelledby="connect-title">
-        <header className="connect-header">
-          <span className="connect-brand">✦ GALAXI</span>
-          <span className="connect-badge">One-time setup</span>
-        </header>
-        <h1 id="connect-title">Connect your village.</h1>
+        <h1 id="connect-title">Connect your village</h1>
         <p className="connect-intro">
-          See your Codex chats come to life. Connect to the Galaxi app on this
-          computer to watch your village grow.
+          Galaxi runs on your own computer and reads the Codex chats there. This
+          page shows them to you.
         </p>
         {/expired|revoked/i.test(reason) && (
           <p className="connect-notice" role="status">
-            Your connection expired or revoked. Get a new code below to
-            reconnect.
+            Your connection expired or revoked. Connect again below.
           </p>
         )}
         <AutomaticConnect address={link} onConnect={onConnect} />
@@ -56,7 +53,7 @@ export function ConnectCompanion({
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  Open local app <span aria-hidden="true">↗</span>
+                  Open local app
                 </a>
                 <details className="connect-help">
                   <summary>Local app not opening?</summary>
@@ -105,7 +102,7 @@ export function ConnectCompanion({
                     }}
                   >
                     {copyMessage.startsWith("Address copied")
-                      ? "Copied!"
+                      ? "Copied"
                       : "Copy address"}
                   </button>
                 </div>
@@ -177,7 +174,7 @@ export function ConnectCompanion({
                   </details>
                   {error && (
                     <div className="connect-notice" role="alert">
-                      <strong>We couldn’t connect.</strong>
+                      <strong>That didn’t connect</strong>
                       <p>
                         {/fetch|network|timeout/i.test(error)
                           ? "Check that the local app is running on this computer. Allow local-network access in your browser, then try again."
@@ -189,8 +186,7 @@ export function ConnectCompanion({
                     className="primary connect-submit"
                     disabled={busy || !validCode}
                   >
-                    {busy ? "Connecting…" : "Pair this browser"}
-                    <span aria-hidden="true"> →</span>
+                    {busy ? "Connecting" : "Pair this browser"}
                   </button>
                 </form>
                 <p className="connect-permission">
@@ -201,14 +197,10 @@ export function ConnectCompanion({
             </section>
           </div>
         </details>
-        <footer className="connect-footer">
-          <span aria-hidden="true">◇</span>
-          <p>
-            Your code and repositories stay on your computer. This website
-            connects to the companion. Sending prompts requires your approval in
-            the local app.
-          </p>
-        </footer>
+        <p className="connect-footer">
+          Your repositories stay on this computer. Sending prompts from here
+          needs your approval in the local app first.
+        </p>
       </section>
     </main>
   );
@@ -255,21 +247,18 @@ export function BrowserConnections({
         aria-modal="true"
         aria-labelledby="browser-connections-title"
       >
-        <div className="modal-header">
-          <h2 id="browser-connections-title">Browser connections</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close browser connections"
-          >
-            Close
-          </button>
-        </div>
+        <button
+          type="button"
+          className="modal-close"
+          onClick={onClose}
+          aria-label="Close browser connections"
+        >
+          <Icon name="close" size={16} />
+        </button>
+        <h2 id="browser-connections-title">Browser connections</h2>
         <p>
-          Connect the Galaxi website to this computer. Paired browsers can view
-          activity for all registered projects. Optionally allow prompts to run
-          on this computer. Repository setup, approvals and applying changes
-          stay local.
+          Let the Galaxi website show this computer’s projects. Adding
+          repositories, approvals and applying changes always stay here.
         </p>
         <form
           onSubmit={async (e) => {
@@ -297,7 +286,7 @@ export function BrowserConnections({
             />
           </label>
           <label>
-            Browser permission
+            What it may do
             <select
               value={permission}
               onChange={(e) =>
@@ -316,7 +305,7 @@ export function BrowserConnections({
             </p>
           )}
           <button className="primary" disabled={busy || !origin.trim()}>
-            {busy ? "Generating…" : "Generate pairing code"}
+            {busy ? "Generating" : "Generate pairing code"}
           </button>
         </form>
         {issued && (
@@ -334,20 +323,21 @@ export function BrowserConnections({
                 }
               }}
             >
-              {copied ? "Copied!" : "Copy code"}
+              {copied ? "Copied" : "Copy code"}
             </button>
             <small>
-              Expires at {new Date(issued.expiresAt).toLocaleTimeString()}. Use
-              once, within 5 minutes. Generating another code replaces this one.
+              Works once, until{" "}
+              {new Date(issued.expiresAt).toLocaleTimeString([], {
+                hour: "numeric",
+                minute: "2-digit",
+              })}
+              . A new code replaces this one.
             </small>
           </div>
         )}
         {error && <p role="alert">{error}</p>}
         <h3>Connected browsers</h3>
-        <p>
-          Connections last 8 hours. Revoke a connection to disconnect it
-          immediately.
-        </p>
+        <p>A connection lasts 8 hours. Revoking one cuts it off at once.</p>
         {!connections.length && (
           <p className="muted">No paired browsers yet.</p>
         )}
@@ -356,8 +346,8 @@ export function BrowserConnections({
             <div>
               <strong>{c.origin}</strong>
               <p>
-                {c.permission === "prompt" ? "Prompts enabled" : "View only"} ·
-                expires {new Date(c.expiresAt).toLocaleString()}
+                {c.permission === "prompt" ? "Prompts enabled" : "View only"},
+                until {when(new Date(c.expiresAt).toISOString())}
               </p>
             </div>
             <button

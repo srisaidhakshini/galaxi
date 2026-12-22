@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Mark } from "./House";
 import { Icon } from "./Icon";
 import { VillageStage } from "./VillageStage";
 import { moods, type Mood } from "./scene/atmosphere";
@@ -19,22 +20,22 @@ export function VillageWelcome() {
   const [motion] = useState(
     () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
+  // The card follows the light in the village.
+  useEffect(() => {
+    document.documentElement.dataset.mood = mood;
+  }, [mood]);
   return (
     <>
       <VillageStage mood={mood} motion={motion} />
       <aside className="village-intro" data-mood={mood}>
         <a className="village-wordmark" href="/">
-          <Icon name="city" size={24} /> galaxi
+          <Mark size={28} /> galaxi
         </a>
         <div className="village-intro-copy">
-          <h2>
-            A world of ideas
-            <br />
-            comes to life<span>.</span>
-          </h2>
+          <h2>Every Codex chat gets a house</h2>
           <p>
-            Every Codex chat becomes a cottage, with a small crew that shows you
-            what it is doing.
+            See which ones have builders at work, then step inside to read what
+            changed.
           </p>
         </div>
         <div className="village-intro-foot">
@@ -57,10 +58,6 @@ export function VillageWelcome() {
               </button>
             ))}
           </div>
-          <p>
-            <strong>Made on your computer.</strong> Your code stays close to
-            home.
-          </p>
         </div>
       </aside>
     </>

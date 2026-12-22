@@ -107,7 +107,7 @@ function Drift({ motion }: { motion: boolean }) {
       8.4 + arrive * 17 + Math.sin(t * 0.11) * 0.5 - lean.current.y * 0.5,
       Math.cos(angle) * span,
     );
-    camera.lookAt(0, wide ? 6.4 : 7.2, -2);
+    camera.lookAt(0, wide ? 6.4 : 9.4, -2);
     // Leave room for the form beside the village.
     if (wide)
       camera.setViewOffset(
@@ -166,7 +166,7 @@ export function VillageStage({
           <Lighting mood={mood} motion={motion} world={world} />
           <Land world={world} density={[1, 0.65, 0.4][quality]} />
           <River world={world} />
-          <Landmarks world={world} motion={motion} balloonShift={44} />
+          <Landmarks world={world} motion={motion} balloonShift={80} />
           <Wildlife world={world} />
           <Critters world={world} motion={motion} />
           <Puffs />
