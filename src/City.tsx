@@ -6,19 +6,39 @@ import React, {
   useState,
   createContext,
   useContext,
+  useMemo,
 } from "react";
-import { MeadowMaterial, ChatHouse } from "./VillageCraft";
+import { ChatHouse } from "./VillageCraft";
+import { Icon } from "./Icon";
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { OrbitControls, Html, RoundedBox } from "@react-three/drei";
+import { OrbitControls, Html, PerformanceMonitor } from "@react-three/drei";
 import * as THREE from "three";
 import {
   districtPosition,
   habitatPosition,
   districtDepth,
-  villagePath,
 } from "./districtLayout";
 import { VillageLandscape, siteColours } from "./Scenery";
+import { bake, box, type Part } from "./scene/bake";
+import { air, type Mood } from "./scene/atmosphere";
+import { Critters } from "./scene/Critters";
+import { Land } from "./scene/Land";
+import { Puffs, puff } from "./scene/Puffs";
+import {
+  buildWorld,
+  frontView,
+  type District,
+  type World,
+} from "./scene/layout";
+import { Landmarks } from "./scene/Landmarks";
+import { Lighting } from "./scene/Lighting";
+import { River } from "./scene/River";
+import { Wildlife } from "./scene/Life";
+import { mats } from "./scene/materials";
+import { Sky } from "./scene/Sky";
+import { Touch } from "./scene/Touch";
+import { Preparing, Warmup } from "./scene/Warmup";
 import {
   domeScale,
   habitatPromptCount,
@@ -51,33 +71,58 @@ const palette = [
   "#579adb",
 ];
 export const plotPosition = districtPosition;
-function Box({
-  at,
-  size,
-  color,
-  ...props
-}: {
-  at: [number, number, number];
-  size: [number, number, number];
-  color: string;
-  [key: string]: any;
-}) {
+/** Rises from 0 to 1 with one soft overshoot. */
+export const spring = (t: number) =>
+  t <= 0
+    ? 0
+    : t >= 1
+      ? 1
+      : 1 - Math.exp(-6.2 * t) * Math.cos(t * 9.2) * (1 - t);
+const look = new THREE.Vector3();
+/** Several small pieces that move together, drawn as one mesh. */
+function Pieces({ parts, shadow = true }: { parts: Part[]; shadow?: boolean }) {
+  // Pieces are rebuilt only when a shape or colour really changes.
+  const key = parts
+    .map((p) => `${p.geo.uuid}${p.color}${p.at}${p.turn}${p.scale}`)
+    .join("|");
+  const geometry = useMemo(() => bake(parts), [key]);
+  useEffect(() => () => geometry.dispose(), [geometry]);
   return (
-    <RoundedBox
-      position={at}
-      args={size}
-      radius={Math.min(...size) * 0.14}
-      smoothness={3}
-      castShadow
+    <mesh
+      geometry={geometry}
+      material={mats.paint()}
+      castShadow={shadow}
       receiveShadow
-      {...props}
-    >
-      <meshStandardMaterial color={color} roughness={0.9} />
-    </RoundedBox>
+      dispose={null}
+    />
   );
 }
-function Person({
+const sphere = new THREE.SphereGeometry(1, 16, 12),
+  bead = new THREE.SphereGeometry(1, 8, 6),
+  hairShape = new THREE.SphereGeometry(1, 18, 12, 0, Math.PI * 2, 0, 1.8),
+  hatShape = new THREE.SphereGeometry(
+    1,
+    20,
+    10,
+    0,
+    Math.PI * 2,
+    0,
+    Math.PI / 2,
+  ),
+  brimShape = new THREE.CylinderGeometry(0.252, 0.262, 0.024, 24),
+  torsoShape = new THREE.CapsuleGeometry(0.16, 0.15, 6, 16),
+  thighShape = new THREE.CapsuleGeometry(0.068, 0.13, 4, 10),
+  shinShape = new THREE.CapsuleGeometry(0.06, 0.1, 4, 10),
+  sleeveShape = new THREE.CapsuleGeometry(0.058, 0.13, 4, 10),
+  smileShape = new THREE.TorusGeometry(0.042, 0.009, 5, 12, Math.PI).rotateZ(
+    Math.PI,
+  ),
+  curlShape = new THREE.TorusGeometry(0.12, 0.05, 7, 14);
+/** World position of a point on a worker, for dust and sparks. */
+const spot = new THREE.Vector3();
+export function Person({
   worker,
+  badged = true,
   index,
   onClick,
   motion,
@@ -86,6 +131,8 @@ function Person({
   siteScale = 1,
 }: {
   worker: Worker;
+  /** Show the status badge above the hat. */
+  badged?: boolean;
   index: number;
   onClick: () => void;
   motion: boolean;
@@ -106,8 +153,13 @@ function Person({
     brick = useRef<THREE.Group>(null),
     hammer = useRef<THREE.Group>(null),
     board = useRef<THREE.Group>(null),
-    dust = useRef<THREE.Group>(null),
-    screen = useRef<THREE.Group>(null);
+    screen = useRef<THREE.Group>(null),
+    eyes = useRef<THREE.Group>(null);
+  const greeting = useRef(false),
+    cheer = useRef(0),
+    footfall = useRef(0),
+    struck = useRef(false),
+    appear = useRef(motion ? -0.55 - index * 0.12 : 1);
   const age = useRef(index * 2.3),
     gait = useRef(index * 1.7),
     previousStatus = useRef(worker.status),
@@ -131,25 +183,42 @@ function Person({
         ? "#dc6b7e"
         : worker.role === "Lead"
           ? "#9673d8"
-          : ["#438faf", "#e18b54", "#62a088", "#c47d95"][index % 4];
-  useFrame((_, dt) => {
+          : ["#4f9bb8", "#e18b54", "#6aa886", "#d07f97"][index % 4],
+    hat = worker.role === "Lead" ? "#f6f1e4" : "#f5c445",
+    hair = ["#5b3b28", "#2f2624", "#a8693a"][index % 3];
+  useFrame(({ camera }, dt) => {
     if (!root.current || !body.current) return;
     const delta = Math.min(dt, 0.05);
     if (
       previousStatus.current !== worker.status ||
       previousItem.current !== worker.observedItemId
     ) {
+      // Finished work earns a jump for joy.
+      if (
+        worker.status === "completed" &&
+        previousStatus.current !== "completed" &&
+        motion
+      )
+        cheer.current = 2.6;
       previousStatus.current = worker.status;
       previousItem.current = worker.observedItemId;
       placedCycle.current = -1;
       age.current = index * 2.3;
     }
     if (motion) age.current += delta;
+    appear.current = motion ? Math.min(1, appear.current + delta * 1.5) : 1;
+    root.current.scale.setScalar(
+      1.65 * Math.max(0.001, spring(appear.current)),
+    );
     const pose = workerPose(worker.status, age.current, index);
     const dx = pose.x * siteScale - root.current.position.x,
       dz = pose.z * siteScale - root.current.position.z,
       distance = Math.hypot(dx, dz);
-    const walking = motion && distance > 0.001;
+    cheer.current = motion ? Math.max(0, cheer.current - delta) : 0;
+    const cheering = cheer.current > 0,
+      hailing = greeting.current || pose.action === "waiting";
+    const walking =
+      motion && distance > 0.001 && !cheering && !greeting.current;
     if (
       motion &&
       distance > 0.1 &&
@@ -162,11 +231,19 @@ function Person({
       distance,
       delta * (pose.carrying ? 1.05 : pose.action === "strolling" ? 0.7 : 1.65),
     );
-    if (motion && distance > 0.001) {
+    if (walking) {
       root.current.position.x += (dx / distance) * step;
       root.current.position.z += (dz / distance) * step;
     }
     let heading = walking ? Math.atan2(dx, dz) : pose.heading;
+    if (greeting.current || cheering) {
+      // Turn to whoever is looking.
+      root.current.getWorldPosition(spot);
+      root.current.parent!.getWorldDirection(look);
+      heading =
+        Math.atan2(camera.position.x - spot.x, camera.position.z - spot.z) -
+        Math.atan2(look.x, look.z);
+    }
     if (motion) {
       const turn = Math.atan2(
         Math.sin(heading - root.current.rotation.y),
@@ -174,7 +251,14 @@ function Person({
       );
       root.current.rotation.y += turn * (1 - Math.exp(-9 * delta));
     }
-    if (walking) gait.current += step * 12;
+    if (walking) {
+      gait.current += step * 12;
+      const stepping = Math.floor(gait.current / Math.PI);
+      if (stepping !== footfall.current) {
+        footfall.current = stepping;
+        puff("dust", root.current.getWorldPosition(spot), 2, 0.7);
+      }
+    }
     const t = age.current,
       phase = gait.current,
       stride = walking ? Math.sin(phase) * (pose.carrying ? 0.58 : 0.8) : 0;
@@ -188,6 +272,7 @@ function Person({
     ) {
       placedCycle.current = Math.floor(age.current / 18);
       onPlacement?.();
+      puff("dust", root.current.localToWorld(spot.set(0, 0.12, 0.5)), 9, 1.1);
     }
     const bend =
       doing && (pose.action === "pickup" || pose.action === "placing")
@@ -210,7 +295,20 @@ function Person({
         : motion
           ? Math.sin(t * 2) * 0.006
           : 0) -
-      bend * 0.13;
+      bend * 0.13 +
+      (cheering ? Math.abs(Math.sin(cheer.current * 6)) * 0.24 : 0);
+    if (hammer.current && working) {
+      // Sparks fly on every downstroke.
+      const down = Math.sin(t * 10) < -0.2;
+      if (down && !struck.current)
+        puff("spark", root.current.localToWorld(spot.set(0.21, 0.42, 0.55)), 7);
+      struck.current = down;
+    }
+    if (eyes.current) {
+      // Everyone blinks in their own time.
+      const blink = (t + index * 1.7) % 3.4;
+      eyes.current.scale.y = motion && blink < 0.13 ? 0.12 : 1;
+    }
     if (leftHip.current) leftHip.current.rotation.x = stride;
     if (rightHip.current) rightHip.current.rotation.x = -stride;
     if (leftKnee.current)
@@ -228,15 +326,17 @@ function Person({
     }
     const carry = pose.carrying;
     if (leftArm.current) {
-      const target = carry
-        ? -1.05
-        : doing && pose.action === "terminal"
-          ? -0.85 + Math.sin(t * 12) * 0.05
-          : doing && pose.action === "measuring"
-            ? -0.8
-            : walking
-              ? -stride * 0.8
-              : -0.1;
+      const target = cheering
+        ? -2.75
+        : carry
+          ? -1.05
+          : doing && pose.action === "terminal"
+            ? -0.85 + Math.sin(t * 12) * 0.05
+            : doing && pose.action === "measuring"
+              ? -0.8
+              : walking
+                ? -stride * 0.8
+                : -0.1;
       leftArm.current.rotation.x = THREE.MathUtils.damp(
         leftArm.current.rotation.x,
         target,
@@ -247,15 +347,17 @@ function Person({
     if (rightArm.current) {
       const target = working
         ? -1.1 - Math.max(0, Math.sin(t * 10)) * 0.9
-        : carry
-          ? -1.05
-          : doing && pose.action === "terminal"
-            ? -0.85 - Math.sin(t * 12) * 0.05
-            : doing && pose.action === "pickup"
-              ? -bend * 1.1
-              : walking
-                ? stride * 0.8
-                : -0.12;
+        : hailing || cheering
+          ? -2.75
+          : carry
+            ? -1.05
+            : doing && pose.action === "terminal"
+              ? -0.85 - Math.sin(t * 12) * 0.05
+              : doing && pose.action === "pickup"
+                ? -bend * 1.1
+                : walking
+                  ? stride * 0.8
+                  : -0.12;
       rightArm.current.rotation.x = THREE.MathUtils.damp(
         rightArm.current.rotation.x,
         target,
@@ -263,6 +365,13 @@ function Person({
         delta,
       );
     }
+    if (rightArm.current)
+      rightArm.current.rotation.z = THREE.MathUtils.damp(
+        rightArm.current.rotation.z,
+        motion && (hailing || cheering) ? 0.2 + Math.sin(t * 8) * 0.3 : 0,
+        18,
+        delta,
+      );
     if (forearm.current) {
       const target = working
         ? -0.3 - Math.max(0, Math.sin(t * 10)) * 0.5
@@ -283,11 +392,6 @@ function Person({
         doing && ["inspecting", "measuring", "waiting"].includes(pose.action);
     if (screen.current)
       screen.current.visible = doing && pose.action === "terminal";
-    if (dust.current) {
-      dust.current.visible = working && Math.sin(t * 10) < -0.7;
-      dust.current.rotation.y = t;
-      dust.current.scale.setScalar(0.65 + Math.abs(Math.sin(t * 10)) * 0.5);
-    }
     const activity = walking
       ? carry
         ? "Carrying materials"
@@ -298,20 +402,80 @@ function Person({
       if (badge.current) badge.current.dataset.action = activity;
     }
   });
+  const denim = "#4d6187";
   const limb = (
     side: number,
     hip: React.RefObject<THREE.Group | null>,
     knee: React.RefObject<THREE.Group | null>,
   ) => (
-    <group ref={hip} position={[side * 0.095, 0.37, 0]}>
-      <Box at={[0, -0.1, 0]} size={[0.115, 0.21, 0.13]} color="#394c76" />
+    <group ref={hip} position={[side * 0.09, 0.38, 0]}>
+      <Pieces parts={[{ geo: thighShape, at: [0, -0.09, 0], color: denim }]} />
       <group ref={knee} position={[0, -0.2, 0]}>
-        <Box at={[0, -0.09, 0]} size={[0.1, 0.19, 0.12]} color="#425881" />
-        <Box at={[0, -0.18, 0.04]} size={[0.15, 0.09, 0.23]} color="#303c57" />
-        <Box at={[0, -0.22, 0.04]} size={[0.15, 0.025, 0.23]} color="#bdc4d6" />
+        <Pieces
+          parts={[
+            { geo: shinShape, at: [0, -0.06, 0], color: denim },
+            // Rolled hems over round-toed boots.
+            {
+              geo: bead,
+              at: [0, -0.115, 0],
+              scale: [0.074, 0.03, 0.074],
+              color: "#7d90b5",
+            },
+            {
+              geo: sphere,
+              at: [0, -0.175, 0.03],
+              scale: [0.078, 0.066, 0.118],
+              color: "#7a4e33",
+            },
+            {
+              geo: sphere,
+              at: [0, -0.222, 0.032],
+              scale: [0.08, 0.02, 0.122],
+              color: "#d9c7a5",
+            },
+          ]}
+        />
       </group>
     </group>
   );
+  const arm = (
+    <Pieces parts={[{ geo: sleeveShape, at: [0, -0.1, 0], color: shirt }]} />
+  );
+  const hand = (y: number): Part[] => [
+    {
+      geo: sleeveShape,
+      at: [0, y + 0.1, 0],
+      scale: [0.88, 0.8, 0.88],
+      color: skin,
+    },
+    {
+      geo: bead,
+      at: [0, y + 0.175, 0],
+      scale: [0.066, 0.026, 0.066],
+      color: "#fff3df",
+    },
+    { geo: sphere, at: [0, y - 0.01, 0.01], scale: 0.062, color: skin },
+  ];
+  // Three ways to wear hair under a hard hat.
+  const locks: Part[] =
+    index % 3 === 1
+      ? [
+          {
+            geo: sphere,
+            at: [0, -0.06, -0.21],
+            scale: [0.085, 0.1, 0.085],
+            color: hair,
+          },
+        ]
+      : index % 3 === 2
+        ? [-1, 1].map((s) => ({
+            geo: curlShape,
+            at: [s * 0.15, -0.05, -0.02] as [number, number, number],
+            turn: [0, Math.PI / 2, 0] as [number, number, number],
+            scale: 0.72,
+            color: hair,
+          }))
+        : [];
   return (
     <group
       ref={root}
@@ -321,184 +485,242 @@ function Person({
         e.stopPropagation();
         onClick();
       }}
+      onPointerOver={(e) => {
+        e.stopPropagation();
+        greeting.current = true;
+        document.body.style.cursor = "pointer";
+      }}
+      onPointerOut={() => {
+        greeting.current = false;
+        document.body.style.cursor = "auto";
+      }}
     >
       <group ref={body}>
         {limb(-1, leftHip, leftKnee)}
         {limb(1, rightHip, rightKnee)}
-        <Box at={[0, 0.57, 0]} size={[0.32, 0.38, 0.22]} color={shirt} />
-        <Box at={[0, 0.57, 0.119]} size={[0.21, 0.25, 0.02]} color="#edc35f" />
-        {[-0.09, 0.09].map((x) => (
-          <Box
-            key={x}
-            at={[x, 0.58, 0.135]}
-            size={[0.035, 0.3, 0.02]}
-            color="#fff3ae"
+        <Pieces
+          parts={[
+            {
+              geo: torsoShape,
+              at: [0, 0.57, 0],
+              scale: [1, 1, 0.76],
+              color: shirt,
+            },
+            // Dungarees with a bib, straps and brass buttons.
+            {
+              geo: sphere,
+              at: [0, 0.44, 0],
+              scale: [0.172, 0.125, 0.136],
+              color: denim,
+            },
+            box([0, 0.56, 0.112], [0.2, 0.2, 0.03], denim),
+            box([0, 0.545, 0.13], [0.1, 0.08, 0.016], "#5c719a"),
+            ...[-0.08, 0.08].flatMap((x) => [
+              box([x, 0.68, 0.098], [0.036, 0.15, 0.03], denim, [-0.3, 0, 0]),
+              {
+                geo: bead,
+                at: [x, 0.635, 0.13] as [number, number, number],
+                scale: [0.015, 0.015, 0.008] as [number, number, number],
+                color: "#f0c868",
+              },
+            ]),
+            // Neckerchief and tool pouch.
+            {
+              geo: sphere,
+              at: [0, 0.755, 0.01],
+              scale: [0.115, 0.045, 0.1],
+              color: ["#e8705a", "#f5c04e", "#fff3dc"][index % 3],
+            },
+            box([0.175, 0.43, 0.02], [0.055, 0.12, 0.12], "#9a6b42"),
+            box([0.175, 0.5, 0.02], [0.065, 0.03, 0.13], "#835633"),
+          ]}
+        />
+        <group ref={head} position={[0, 0.93, 0]}>
+          <Pieces
+            parts={[
+              {
+                geo: sphere,
+                scale: [0.196, 0.186, 0.182],
+                color: skin,
+              },
+              ...[-1, 1].map((x) => ({
+                geo: sphere,
+                at: [x * 0.194, -0.01, 0] as [number, number, number],
+                scale: [0.026, 0.045, 0.036] as [number, number, number],
+                color: skin,
+              })),
+              {
+                geo: hairShape,
+                at: [0, 0.008, -0.014],
+                turn: [-0.46, 0, 0],
+                scale: [0.205, 0.198, 0.194],
+                color: hair,
+              },
+              ...locks,
+              {
+                geo: bead,
+                at: [0, -0.024, 0.186],
+                scale: [0.026, 0.022, 0.022],
+                color: skin,
+              },
+              // Rosy cheeks and a smile.
+              ...[-1, 1].map((x) => ({
+                geo: bead,
+                at: [x * 0.108, -0.045, 0.143] as [number, number, number],
+                scale: [0.034, 0.024, 0.016] as [number, number, number],
+                color: "#ee9180",
+              })),
+              { geo: smileShape, at: [0, -0.06, 0.171], color: "#94473c" },
+              {
+                geo: hatShape,
+                at: [0, 0.062, -0.004],
+                scale: [0.217, 0.196, 0.212],
+                color: hat,
+              },
+              { geo: brimShape, at: [0, 0.07, 0.022], color: hat },
+              box([0, 0.25, -0.004], [0.055, 0.05, 0.26], hat),
+              {
+                geo: bead,
+                at: [0, 0.135, 0.196],
+                scale: [0.036, 0.036, 0.014],
+                color: "#7fd0c8",
+              },
+            ]}
           />
-        ))}
-        <Box at={[0, 0.43, 0.13]} size={[0.33, 0.045, 0.035]} color="#626178" />
-        <group ref={head} position={[0, 0.82, 0]}>
-          <mesh castShadow>
-            <sphereGeometry args={[0.15, 8, 7]} />
-            <meshStandardMaterial color={skin} />
-          </mesh>
-          <Box
-            at={[0, 0.03, 0.135]}
-            size={[0.2, 0.045, 0.03]}
-            color="#424e69"
-          />
-          {[-0.05, 0.05].map((x) => (
-            <Box
-              key={x}
-              at={[x, 0.03, 0.154]}
-              size={[0.07, 0.04, 0.018]}
-              color="#b6dce9"
+          <group ref={eyes} position={[0, 0.014, 0]}>
+            <Pieces
+              shadow={false}
+              parts={[-1, 1].flatMap((x) => [
+                {
+                  geo: bead,
+                  at: [x * 0.066, 0, 0.166] as [number, number, number],
+                  scale: [0.024, 0.033, 0.016] as [number, number, number],
+                  color: "#2c2425",
+                },
+                {
+                  geo: bead,
+                  at: [x * 0.066 + 0.008, 0.012, 0.181] as [
+                    number,
+                    number,
+                    number,
+                  ],
+                  scale: 0.008,
+                  color: "#ffffff",
+                },
+              ])}
             />
-          ))}
-          <mesh position={[0, 0.13, 0]} castShadow>
-            <cylinderGeometry args={[0.18, 0.21, 0.11, 8]} />
-            <meshStandardMaterial
-              color={worker.role === "Lead" ? "#eee9ff" : "#ffd04f"}
-            />
-          </mesh>
-          <Box at={[0, 0.19, 0]} size={[0.045, 0.025, 0.27]} color="#fff1a0" />
+          </group>
         </group>
-        <group ref={leftArm} position={[-0.22, 0.72, 0]}>
-          <Box at={[0, -0.105, 0]} size={[0.12, 0.22, 0.14]} color={shirt} />
-          <Box at={[0, -0.26, 0]} size={[0.095, 0.16, 0.1]} color={skin} />
-          <Box
-            at={[0, -0.35, 0.015]}
-            size={[0.11, 0.09, 0.11]}
-            color="#c69258"
-          />
+        <group ref={leftArm} position={[-0.21, 0.72, 0]}>
+          {arm}
+          <Pieces parts={hand(-0.35)} />
         </group>
-        <group ref={rightArm} position={[0.22, 0.72, 0]}>
-          <Box at={[0, -0.105, 0]} size={[0.12, 0.22, 0.14]} color={shirt} />
+        <group ref={rightArm} position={[0.21, 0.72, 0]}>
+          {arm}
           <group ref={forearm} position={[0, -0.21, 0]}>
-            <Box at={[0, -0.08, 0]} size={[0.095, 0.16, 0.1]} color={skin} />
-            <Box
-              at={[0, -0.17, 0.015]}
-              size={[0.11, 0.09, 0.11]}
-              color="#c69258"
-            />
+            <Pieces parts={hand(-0.15)} />
             <group ref={hammer} position={[0, -0.18, 0.07]} visible={false}>
-              <Box
-                at={[0, 0, 0.08]}
-                size={[0.045, 0.045, 0.3]}
-                color="#96704c"
-              />
-              <Box
-                at={[0, 0, 0.23]}
-                size={[0.23, 0.09, 0.09]}
-                color="#758399"
+              <Pieces
+                parts={[
+                  box([0, 0, 0.08], [0.04, 0.04, 0.32], "#a97c50"),
+                  box([0, 0, 0.24], [0.21, 0.09, 0.09], "#6f7f8c"),
+                ]}
               />
             </group>
           </group>
         </group>
         <group ref={brick} position={[0, 0.63, 0.37]} visible={false}>
-          <Box at={[0, 0, 0]} size={[0.38, 0.18, 0.23]} color="#e88c68" />
-          {[-0.1, 0.1].map((x) => (
-            <Box
-              key={x}
-              at={[x, 0.095, 0]}
-              size={[0.05, 0.01, 0.08]}
-              color="#b66b56"
-            />
-          ))}
+          <Pieces
+            parts={[
+              box([0, 0, 0], [0.4, 0.09, 0.23], "#c97a58"),
+              box([0.01, 0.1, 0], [0.38, 0.09, 0.23], "#d98f69"),
+            ]}
+          />
         </group>
         <group ref={board} position={[0, 0.56, 0.34]} visible={false}>
-          <Box at={[0, 0, 0]} size={[0.34, 0.04, 0.3]} color="#79b7e2" />
-          {[-0.06, 0, 0.06].map((z) => (
-            <Box
-              key={z}
-              at={[0, 0.025, z]}
-              size={[0.25, 0.008, 0.008]}
-              color="#e1f1fc"
-            />
-          ))}
+          <Pieces
+            parts={[
+              box([0, 0, 0], [0.34, 0.03, 0.3], "#a97c50"),
+              box([0, 0.02, 0.01], [0.29, 0.012, 0.25], "#fbf5e6"),
+              ...[-0.06, 0, 0.06].map((z) =>
+                box([0, 0.028, z], [0.2, 0.006, 0.012], "#7f97a6"),
+              ),
+            ]}
+          />
         </group>
         <group ref={screen} position={[0, 0.56, 0.34]} visible={false}>
-          <Box at={[0, 0, 0]} size={[0.38, 0.035, 0.28]} color="#5e6d92" />
-          <Box
-            at={[0, 0.14, 0.11]}
-            size={[0.38, 0.25, 0.025]}
-            color="#344c75"
-          />
-          <Box
-            at={[0, 0.14, 0.127]}
-            size={[0.31, 0.18, 0.01]}
-            color="#83dfc5"
+          <Pieces
+            parts={[
+              box([0, 0, 0], [0.38, 0.03, 0.28], "#6c7580"),
+              box([0, 0.14, 0.11], [0.38, 0.25, 0.025], "#3c4650"),
+              box([0, 0.14, 0.095], [0.33, 0.2, 0.01], "#8fe3c8"),
+            ]}
           />
         </group>
       </group>
-      <group ref={dust} position={[0.15, 0.8, 0.45]} visible={false}>
-        {[0, 1, 2].map((i) => (
-          <Box
-            key={i}
-            at={[(i - 1) * 0.14, i * 0.06, 0.05]}
-            size={[0.04, 0.04, 0.04]}
-            color="#f6ca86"
-          />
-        ))}
-      </group>
-      <Label position={[0, 1.28, 0]} center>
-        <button
-          ref={badge}
-          className={`worker-state ${waiting ? "attention" : ""}`}
-          data-state={worker.status}
-          data-action="resting"
-          data-placed-bricks={placedBricks}
-          aria-label={`${worker.id}: ${worker.status}`}
-          title={`${worker.id}: ${worker.status} — ${worker.latest}`}
-          onClick={onClick}
-        >
-          {waiting
-            ? "!"
-            : ended
-              ? "✓"
-              : worker.status === "editing"
-                ? "⚒"
-                : "↗"}
-          <span className="worker-caption">
-            {worker.id} · {worker.status}
-          </span>
-        </button>
-      </Label>
+      {badged && (
+        <Label position={[0, 1.4, 0]} center>
+          <button
+            ref={badge}
+            className={`worker-state ${waiting ? "attention" : ""}`}
+            data-state={worker.status}
+            data-action="resting"
+            data-placed-bricks={placedBricks}
+            aria-label={`${worker.id}: ${worker.status}`}
+            title={`${worker.id}: ${worker.status} — ${worker.latest}`}
+            onClick={onClick}
+          >
+            {waiting
+              ? "!"
+              : ended
+                ? "✓"
+                : worker.status === "editing"
+                  ? "⚒"
+                  : "↗"}
+            <span className="worker-caption">
+              {worker.id} · {worker.status}
+            </span>
+          </button>
+        </Label>
+      )}
     </group>
   );
 }
 
-function MarsTerrain({ projects }: { projects: Project[] }) {
+/** A slowly turning ring of light marks the chosen house. */
+function HouseRing({ color, motion }: { color: string; motion: boolean }) {
+  const ring = useRef<THREE.Mesh>(null);
+  const geometry = useMemo(
+    () =>
+      bake(
+        Array.from({ length: 20 }, (_, i) => ({
+          geo: new THREE.RingGeometry(
+            3.28,
+            3.36,
+            6,
+            1,
+            (i / 20) * Math.PI * 2,
+            (Math.PI * 2) / 20 - 0.09,
+          ),
+          color: "#ffffff",
+        })),
+      ),
+    [],
+  );
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  useFrame((_, dt) => {
+    if (ring.current && motion)
+      ring.current.rotation.z += Math.min(dt, 0.05) * 0.16;
+  });
   return (
-    <>
-      <mesh
-        rotation={[-Math.PI / 2, 0, 0]}
-        position={[0, -0.08, 0]}
-        receiveShadow
-      >
-        <planeGeometry args={[4000, 4000]} />
-        <MeadowMaterial />
-      </mesh>
-      {Array.from({ length: Math.max(35, projects.length * 18) }, (_, i) => {
-        const side = i % 2 ? -1 : 1,
-          x = Math.floor(i / 18) * 80 + side * (18 + (i % 7) * 1.1),
-          z = -22 + (i % 18) * 5.2;
-        return (
-          <mesh
-            key={i}
-            position={[x, 0.12, z]}
-            rotation={[i, 0.6 * i, 0.2]}
-            scale={[0.6 + (i % 3) * 0.2, 0.3 + (i % 4) * 0.12, 0.5]}
-            castShadow
-          >
-            <icosahedronGeometry args={[0.45, 0]} />
-            <meshStandardMaterial
-              color={["#b78366", "#d7ad88", "#b39783"][i % 3]}
-              roughness={1}
-            />
-          </mesh>
-        );
-      })}
-    </>
+    <mesh
+      ref={ring}
+      geometry={geometry}
+      rotation={[-Math.PI / 2, 0, 0]}
+      position={[0, 0.1, 0.25]}
+    >
+      <meshBasicMaterial color={color} toneMapped={false} />
+    </mesh>
   );
 }
 function hasVillageSite(h: Habitat) {
@@ -527,21 +749,60 @@ function HabitatHouse({
 }) {
   const promptCount = habitatPromptCount(habitat);
   const size = domeScale(promptCount);
-  const initialSize = useRef(size);
+  const initialSize = useRef(motion ? 0.001 : size);
   const structure = useRef<THREE.Group>(null);
+  const sitePosition = habitatPosition(habitat.plot);
+  // Houses pop up one after another, nearest the square first.
+  const risen = useRef(
+      motion
+        ? -0.35 -
+            Math.hypot(sitePosition[0], sitePosition[2]) * 0.05 -
+            habitat.plot * 0.1
+        : 1,
+    ),
+    settled = useRef(!motion),
+    base = useRef(size),
+    squash = useRef({ at: 0, speed: 0 });
   useFrame((_, dt) => {
-    if (structure.current) {
-      const next = motion
-        ? THREE.MathUtils.damp(
-            structure.current.scale.x,
-            size,
-            4,
-            Math.min(dt, 0.1),
-          )
-        : size;
-      structure.current.scale.setScalar(next);
+    const s = structure.current;
+    if (!s) return;
+    const delta = Math.min(dt, 0.05);
+    base.current = motion
+      ? THREE.MathUtils.damp(base.current, size, 4, delta)
+      : size;
+    risen.current = motion ? Math.min(1, risen.current + delta * 1.15) : 1;
+    if (!settled.current && risen.current > 0.16) {
+      settled.current = true;
+      s.getWorldPosition(look);
+      for (let i = 0; i < 7; i++) {
+        const a = i * 0.9;
+        puff(
+          "dust",
+          {
+            x: look.x + Math.cos(a) * 2 * size,
+            y: 0.15,
+            z: look.z + Math.sin(a) * 2 * size,
+          },
+          4,
+          2.4,
+        );
+      }
     }
+    const q = squash.current;
+    q.speed += (-q.at * 190 - q.speed * 11) * delta;
+    q.at = motion ? q.at + q.speed * delta : 0;
+    const k = Math.max(0.001, spring(risen.current)) * base.current;
+    s.scale.set(k * (1 - q.at * 0.5), k * (1 + q.at), k * (1 - q.at * 0.5));
   });
+  const wasSelected = useRef(selected);
+  useEffect(() => {
+    if (selected && !wasSelected.current && motion && structure.current) {
+      squash.current.speed = 1.9;
+      structure.current.getWorldPosition(look);
+      puff("petal", { x: look.x, y: 2.6 * size, z: look.z }, 34);
+    }
+    wasSelected.current = selected;
+  }, [selected]);
   const [hovered, setHovered] = useState(false);
   const [bricks, setBricks] = useState<Record<string, number>>({});
   const [stage, setStage] = useState(habitat.constructionStage ?? 5);
@@ -566,7 +827,6 @@ function HabitatHouse({
         "planning",
       ].includes(w.status),
     ) || ownedTasks.some((t) => !terminal(t.status));
-  const sitePosition = habitatPosition(habitat.plot);
   return (
     <group
       position={sitePosition}
@@ -580,6 +840,8 @@ function HabitatHouse({
           }}
           onPointerOver={(e) => {
             e.stopPropagation();
+            // A small hop says this can be chosen.
+            if (!hovered && motion) squash.current.speed = 0.75;
             setHovered(true);
             document.body.style.cursor = "pointer";
           }}
@@ -591,53 +853,35 @@ function HabitatHouse({
           <ChatHouse
             position={[0, 0, 0]}
             color={
-              ["#e4ceb0", "#ddd7bb", "#e3c5ae", "#c9d4c1"][habitat.plot % 4]
+              ["#f6e6c8", "#f3ead6", "#f2d3b8", "#e6ead2"][habitat.plot % 4]
             }
-            accent={siteColour}
+            accent={shutterColours[habitat.plot % shutterColours.length]}
+            variant={habitat.plot}
+            smoke={busy || habitat.plot % 3 === 1}
+            open={selected || hovered}
+            motion={motion}
           />
           {(selected || current || hovered) && (
-            <group>
-              {[-1.94, 1.94].map((x) => (
-                <Box
-                  key={`side-${x}`}
-                  at={[x, 0.055, 0.4]}
-                  size={[0.055, 0.055, 4.3]}
-                  color={selected || current ? "#e9bf68" : siteColour}
-                />
-              ))}
-              {[-1.75, 2.55].map((z) => (
-                <Box
-                  key={`end-${z}`}
-                  at={[0, 0.055, z]}
-                  size={[3.93, 0.055, 0.055]}
-                  color={selected || current ? "#e9bf68" : siteColour}
-                />
-              ))}
-            </group>
+            <HouseRing
+              color={selected || current ? "#ffd06b" : siteColour}
+              motion={motion}
+            />
           )}
           {busy && stage >= 1 && stage < 5 && (
-            <>
-              <Box
-                at={[2.25, 1.1, 0]}
-                size={[0.055, 2.1, 0.055]}
-                color="#e7be7c"
-              />
-              <Box
-                at={[2.25, 1.1, 1.2]}
-                size={[0.055, 2.1, 0.055]}
-                color="#e7be7c"
-              />
-              {[0.5, 1, 1.5, 2].map((y) => (
-                <Box
-                  key={y}
-                  at={[2.25, y, 0.6]}
-                  size={[0.08, 0.05, 1.3]}
-                  color="#e7be7c"
-                />
-              ))}
-            </>
+            <Pieces
+              parts={[
+                ...[-0.6, 0.6].flatMap((z) =>
+                  [2.05, 2.65].map((x) =>
+                    box([x, 1.2, z], [0.06, 2.4, 0.06], "#d3a469"),
+                  ),
+                ),
+                box([2.35, 1.15, 0], [0.62, 0.06, 1.4], "#c09058"),
+                box([2.35, 2.1, 0], [0.62, 0.06, 1.4], "#c09058"),
+                box([2.66, 1.65, 0], [0.04, 1.3, 0.05], "#d3a469", [0.9, 0, 0]),
+              ]}
+            />
           )}
-          <Label position={[0, 4.6, 0]} center>
+          <Label position={[0, 4.85, 0]} center>
             <button
               className={"habitat-label " + (selected ? "selected" : "")}
               aria-pressed={selected}
@@ -665,26 +909,39 @@ function HabitatHouse({
           </Label>
         </group>
         <group position={[-3.15, 0, 2.15]}>
-          <Box at={[0, 0.2, 0]} size={[0.85, 0.18, 0.85]} color="#8f7762" />
-          {[0, 1, 2].map((i) => (
-            <Box
-              key={i}
-              at={[(i % 2) * 0.25 - 0.15, 0.4 + Math.floor(i / 2) * 0.16, 0]}
-              size={[0.4, 0.15, 0.3]}
-              color="#d7aa83"
-            />
-          ))}
+          <Pieces
+            parts={[
+              ...[-0.3, 0, 0.3].map((x) =>
+                box([x, 0.16, 0], [0.24, 0.06, 0.9], "#b58c60"),
+              ),
+              ...[-0.34, 0.34].map((z) =>
+                box([0, 0.07, z], [0.86, 0.11, 0.1], "#94704b"),
+              ),
+              ...[0, 1, 2, 3, 4].map((i) =>
+                box(
+                  [
+                    ((i % 3) - 1) * 0.24 + (i > 2 ? 0.12 : 0),
+                    0.27 + Math.floor(i / 3) * 0.15,
+                    0,
+                  ],
+                  [0.22, 0.14, 0.5],
+                  ["#c97a58", "#d98f69", "#b96d4d"][i % 3],
+                ),
+              ),
+            ]}
+          />
         </group>
         {Object.entries(bricks).map(([id, count], wi) => (
-          <group key={id} position={[1.1 - wi * 0.35, 0.2, 1.15]}>
-            {Array.from({ length: Math.min(count, 12) }, (_, i) => (
-              <Box
-                key={i}
-                at={[(i % 3) * 0.23, Math.floor(i / 3) * 0.15, 0]}
-                size={[0.22, 0.14, 0.18]}
-                color={i % 2 ? "#cd9874" : "#dfad83"}
-              />
-            ))}
+          <group key={id} position={[1.1 - wi * 0.35, 0.3, 1.75]}>
+            <Pieces
+              parts={Array.from({ length: Math.min(count, 12) }, (_, i) =>
+                box(
+                  [(i % 3) * 0.23, Math.floor(i / 3) * 0.15, 0],
+                  [0.22, 0.14, 0.18],
+                  i % 2 ? "#c97a58" : "#d98f69",
+                ),
+              )}
+            />
           </group>
         ))}
       </group>
@@ -706,7 +963,17 @@ function HabitatHouse({
   );
 }
 
+const shutterColours = [
+  "#3f7f7c",
+  "#b5553f",
+  "#4d6fa3",
+  "#7d679c",
+  "#a8752f",
+  "#4f7d55",
+];
+
 function ProjectDistrict({
+  site,
   project,
   habitats,
   tasks,
@@ -718,6 +985,7 @@ function ProjectDistrict({
   onWorker,
   motion,
 }: {
+  site: District;
   project: Project;
   habitats: Habitat[];
   tasks: Task[];
@@ -734,8 +1002,6 @@ function ProjectDistrict({
   const running = tasks.filter((t) => !terminal(t.status)).at(-1);
   const currentHabitat = running?.habitatId || watched?.habitatId;
   const villageExtent = useContext(VillageExtent);
-  const maxPlot = Math.max(0, ...habitats.map((h) => h.plot)),
-    depth = districtDepth(maxPlot);
   return (
     <group position={districtPosition(project.plot, villageExtent)}>
       <group
@@ -746,44 +1012,12 @@ function ProjectDistrict({
           onSelect();
         }}
       >
-        <mesh
-          rotation={[-Math.PI / 2, 0, 0]}
-          position={[0, -0.035, 0]}
-          receiveShadow
-        >
-          <circleGeometry args={[depth / 2, 80]} />
-          <meshStandardMaterial color={selected ? "#91ad7d" : "#8eaa7d"} />
+        {/* Invisible ground, so the whole district can be selected. */}
+        <mesh rotation={[-Math.PI / 2, 0, 0]}>
+          <circleGeometry args={[site.radius, 48]} />
+          <meshBasicMaterial colorWrite={false} depthWrite={false} />
         </mesh>
-        <VillageLandscape
-          radius={depth / 2}
-          motion={motion}
-          sites={habitats
-            .filter(hasVillageSite)
-            .map((h) => habitatPosition(h.plot))}
-        />
-        {habitats.filter(hasVillageSite).map((h) => {
-          const path = villagePath(h.plot, domeScale(habitatPromptCount(h)));
-          if (!path.length) return null;
-          return (
-            <group key={h.id} rotation={[0, path.angle, 0]}>
-              <Box
-                at={[0, 0.012, path.center]}
-                size={[1.05, 0.035, path.length]}
-                color="#d8c7a8"
-                castShadow={false}
-              />
-              {[-0.57, 0.57].map((x) => (
-                <Box
-                  key={x}
-                  at={[x, 0.025, path.center]}
-                  size={[0.07, 0.06, path.length]}
-                  color="#bdac90"
-                  castShadow={false}
-                />
-              ))}
-            </group>
-          );
-        })}
+        <VillageLandscape lamps={site.lamps} />
         <Label position={[0, 3.7, 0]} center>
           <button
             className={
@@ -828,6 +1062,33 @@ function ProjectDistrict({
     </group>
   );
 }
+/** On arrival the land grows outward from the square like a ripple. */
+export function Opening({
+  motion,
+  world,
+  ready,
+}: {
+  motion: boolean;
+  world: World;
+  ready: boolean;
+}) {
+  const reach = useRef(-1),
+    began = useRef(false);
+  useFrame((_, dt) => {
+    if (!motion) {
+      reach.current = 1e5;
+      began.current = began.current || ready;
+    } else if (reach.current < 0 || (ready && !began.current)) {
+      reach.current = 0;
+      began.current = ready;
+      air.uBloomAt.value.set(world.districts[0].x, 0);
+    } else if (reach.current < 1e5)
+      reach.current += Math.min(dt, 0.05) * (7 + reach.current * 2.3);
+    if (reach.current > 2600) reach.current = 1e5;
+    air.uBloom.value = reach.current;
+  }, -1);
+  return null;
+}
 export type CameraCommand = {
   action: "left" | "right" | "in" | "out" | "top";
   id: number;
@@ -840,7 +1101,11 @@ function Camera({
   projects,
   habitats,
   focusHabitat,
+  motion,
+  world,
 }: {
+  motion: boolean;
+  world: World;
   focus?: number;
   reset: number;
   command?: CameraCommand;
@@ -852,11 +1117,70 @@ function Camera({
   const controls = useRef<any>(null),
     { camera, gl } = useThree();
   const villageExtent = useContext(VillageExtent);
-  const farX = Math.max(
-    0,
-    ...projects.map((p) => districtPosition(p.plot, villageExtent)[0]),
-  );
-  const farZ = Math.max(28, ...habitats.map((h) => districtDepth(h.plot)));
+  // A new view glides into place unless motion is reduced or you take over.
+  const flight = useRef<{
+    position: THREE.Vector3;
+    target: THREE.Vector3;
+    /** Glides per second; the opening shot takes its time. */
+    rate: number;
+    age: number;
+  }>(undefined);
+  const arrived = useRef(false),
+    animate = useRef(motion);
+  animate.current = motion;
+  const travel = (position: THREE.Vector3, target: THREE.Vector3) => {
+    const c = controls.current;
+    if (animate.current && arrived.current && c) {
+      flight.current = { position, target, rate: 4.5, age: 1 };
+      return;
+    }
+    if (animate.current && !arrived.current && c && projects.length) {
+      // First sight of the village: sweep in from high over the meadow.
+      const from = new THREE.Spherical().setFromVector3(
+        position.clone().sub(target),
+      );
+      from.radius *= 1.9;
+      from.phi = Math.max(0.7, from.phi - 0.42);
+      from.theta -= 0.8;
+      camera.position.setFromSpherical(from).add(target);
+      c.target.copy(target);
+      c.update();
+      flight.current = { position, target, rate: 2.1, age: 0 };
+      arrived.current = true;
+      return;
+    }
+    flight.current = undefined;
+    camera.position.copy(position);
+    c?.target.copy(target);
+    c?.update();
+    if (projects.length) arrived.current = true;
+  };
+  const keepInside = (target: THREE.Vector3) => {
+    target.x = THREE.MathUtils.clamp(target.x, world.minX - 8, world.maxX + 8);
+    target.z = THREE.MathUtils.clamp(
+      target.z,
+      -world.halfZ - 8,
+      world.halfZ + 8,
+    );
+    return target;
+  };
+  useFrame((_, dt) => {
+    const f = flight.current,
+      c = controls.current;
+    if (!f || !c) return;
+    // Ease away gently, then settle.
+    f.age += Math.min(dt, 0.05);
+    const amount =
+      1 - Math.exp(-f.rate * Math.min(1, f.age / 0.7) * Math.min(dt, 0.05));
+    camera.position.lerp(f.position, amount);
+    c.target.lerp(f.target, amount);
+    if (camera.position.distanceTo(f.position) < 0.02) {
+      camera.position.copy(f.position);
+      c.target.copy(f.target);
+      flight.current = undefined;
+    }
+    c.update();
+  });
 
   const heldKeys = useRef(new Set<string>());
   useEffect(() => {
@@ -913,6 +1237,7 @@ function Camera({
     const c = controls.current,
       keys = heldKeys.current;
     if (!c || !keys.size) return;
+    flight.current = undefined;
     const x =
       Number(keys.has("d") || keys.has("arrowright")) -
       Number(keys.has("a") || keys.has("arrowleft"));
@@ -934,9 +1259,7 @@ function Camera({
         Math.min(dt, 0.05) *
           Math.max(4, camera.position.distanceTo(c.target) * 0.35),
       );
-    const next = c.target.clone().add(offset);
-    next.x = THREE.MathUtils.clamp(next.x, -30, farX + 30);
-    next.z = THREE.MathUtils.clamp(next.z, -farZ, farZ + 35);
+    const next = keepInside(c.target.clone().add(offset));
     offset.copy(next).sub(c.target);
     camera.position.add(offset);
     c.target.copy(next);
@@ -948,10 +1271,11 @@ function Camera({
         projects.length
           ? districtPosition(projects[0].plot, villageExtent)[0]
           : 0,
-        0,
-        -3,
+        2.7,
+        -1.6,
       ),
-      span = 22;
+      span = 25,
+      angle = 0.1;
     const dome = habitats.find((h) => h.id === focusHabitat),
       project = dome
         ? projects.find((p) => p.id === dome.projectId)
@@ -959,28 +1283,46 @@ function Camera({
     if (dome && project) {
       const origin = districtPosition(project.plot, villageExtent),
         local = habitatPosition(dome.plot);
-      target.set(origin[0] + local[0], 0, local[2]);
-      span = 13;
+      target.set(origin[0] + local[0], 1.3, local[2]);
+      span = 11.5;
+      // Stand in the square, a little to one side, to see the front door.
+      angle = frontView(
+        world.districts[projects.indexOf(project)],
+        local[0],
+        local[2],
+      );
     } else if (focus !== undefined) {
       const origin = districtPosition(focus, villageExtent),
         group = habitats.filter(
           (h) => h.projectId === projects.find((p) => p.plot === focus)?.id,
         ),
         depth = districtDepth(Math.max(0, ...group.map((h) => h.plot)));
-      target.set(origin[0], 0, 0);
-      span = Math.max(22, depth * 0.7);
+      target.set(origin[0], 2.7, -1.6);
+      span = Math.max(25, depth * 0.78);
     }
-    camera.position
-      .copy(target)
-      .add(new THREE.Vector3(span * 0.48, span * 0.52, span * 0.85));
-    controls.current?.target.copy(target);
-    controls.current?.update();
+    travel(
+      target
+        .clone()
+        .add(
+          new THREE.Vector3(
+            Math.sin(angle) * span,
+            span * 0.24,
+            Math.cos(angle) * span,
+          ),
+        ),
+      target,
+    );
   }, [focus, reset, focusHabitat, projects.length, camera]);
   useEffect(() => {
     if (!command || !controls.current) return;
-    const c = controls.current,
+    // Repeated presses add up even while the camera is still moving.
+    const from = flight.current ?? {
+        position: camera.position,
+        target: controls.current.target as THREE.Vector3,
+      },
+      target = from.target.clone(),
       spherical = new THREE.Spherical().setFromVector3(
-        camera.position.clone().sub(c.target),
+        from.position.clone().sub(target),
       );
     if (command.action === "left") spherical.theta -= Math.PI / 8;
     if (command.action === "right") spherical.theta += Math.PI / 8;
@@ -989,10 +1331,10 @@ function Camera({
     if (command.action === "out")
       spherical.radius = Math.min(500, spherical.radius * 1.25);
     if (command.action === "top") spherical.phi = 0.15;
-    camera.position
-      .copy(c.target)
-      .add(new THREE.Vector3().setFromSpherical(spherical));
-    c.update();
+    travel(
+      target.clone().add(new THREE.Vector3().setFromSpherical(spherical)),
+      target,
+    );
   }, [command, camera]);
   return (
     <OrbitControls
@@ -1008,7 +1350,7 @@ function Camera({
         TWO: THREE.TOUCH.DOLLY_PAN,
       }}
       minPolarAngle={0.1}
-      maxPolarAngle={1.25}
+      maxPolarAngle={1.36}
       minDistance={6}
       maxDistance={500}
       zoomSpeed={0.7}
@@ -1016,25 +1358,17 @@ function Camera({
       rotateSpeed={0.55}
       enableDamping
       dampingFactor={0.12}
+      onStart={() => {
+        flight.current = undefined;
+      }}
       onChange={() => {
-        if (controls.current) {
-          controls.current.target.x = THREE.MathUtils.clamp(
-            controls.current.target.x,
-            -30,
-            farX + 30,
-          );
-          controls.current.target.z = THREE.MathUtils.clamp(
-            controls.current.target.z,
-            -35,
-            farZ + 35,
-          );
-        }
+        if (controls.current) keepInside(controls.current.target);
       }}
     />
   );
 }
-class Boundary extends Component<
-  { children: React.ReactNode; onFail: () => void },
+export class Boundary extends Component<
+  { children: React.ReactNode; onFail: () => void; quiet?: boolean },
   { failed: boolean }
 > {
   state = { failed: false };
@@ -1045,6 +1379,7 @@ class Boundary extends Component<
     this.props.onFail();
   }
   render() {
+    if (this.state.failed && this.props.quiet) return null;
     return this.state.failed ? (
       <div className="scene-fallback">
         The 3D view is unavailable. Your projects and execution console are
@@ -1073,7 +1408,9 @@ export default function City({
   selectedHabitat,
   focusHabitat,
   onSelectHabitat,
+  mood = "day",
 }: {
+  mood?: Mood;
   projects: Project[];
   tasks: Task[];
   selected?: string;
@@ -1093,6 +1430,28 @@ export default function City({
   onSelectHabitat: (id: string, projectId: string) => void;
 }) {
   const labels = useRef<HTMLDivElement>(null!);
+  const [warm, setWarm] = useState(false);
+  const maxPlot = Math.max(0, ...habitats.map((h) => h.plot));
+  const plan = projects.map((p) => ({
+    plot: p.plot,
+    houses: habitats
+      .filter((h) => h.projectId === p.id && hasVillageSite(h))
+      .map((h) => ({
+        plot: h.plot,
+        scale: domeScale(habitatPromptCount(h)),
+      })),
+  }));
+  // Live updates arrive every few seconds; replant only when houses change.
+  const planKey = JSON.stringify([plan, maxPlot]);
+  const world = useMemo(() => buildWorld(plan, maxPlot), [planKey]);
+  // Slower machines step down to fewer pixels and thinner grass.
+  const [quality, setQuality] = useState(0);
+  const detail = [
+    { dpr: 1.75, grass: 1 },
+    { dpr: 1.4, grass: 0.8 },
+    { dpr: 1.2, grass: 0.6 },
+    { dpr: 1, grass: 0.4 },
+  ][quality];
   const simpleView = (
     <div className="simple-city">
       {projects.length ? (
@@ -1151,12 +1510,10 @@ export default function City({
               if (id && project) onSelectHabitat(id, project);
             }}
           >
-            ◎ Find current crew
+            <Icon name="target" size={15} /> Find current crew
           </button>
         )}
-      <VillageExtent.Provider
-        value={Math.max(0, ...habitats.map((h) => h.plot))}
-      >
+      <VillageExtent.Provider value={maxPlot}>
         <LabelPortal.Provider value={labels}>
           <div
             data-camera-surface
@@ -1170,63 +1527,53 @@ export default function City({
             }}
           >
             <Boundary onFail={onFail}>
-              <Suspense
-                fallback={
-                  <div className="scene-fallback">Preparing your city…</div>
-                }
-              >
+              <Suspense fallback={<Preparing />}>
                 <Canvas
-                  frameloop={simple ? "never" : "always"}
+                  frameloop={simple || !warm ? "never" : "always"}
                   shadows
-                  dpr={[1, 2]}
-                  camera={{ position: [17, 19, 22], fov: 40 }}
+                  dpr={[1, detail.dpr]}
+                  camera={{
+                    position: [2, 9, 21],
+                    fov: 44,
+                    near: 0.5,
+                    far: 3200,
+                  }}
                   gl={{
                     antialias: true,
                     toneMapping: THREE.ACESFilmicToneMapping,
-                    toneMappingExposure: 1.05,
+                    toneMappingExposure: 1.12,
                   }}
                   onCreated={({ gl }) => {
                     gl.shadowMap.type = THREE.PCFSoftShadowMap;
                   }}
                 >
-                  <color attach="background" args={["#cbdce4"]} />
-                  <fog attach="fog" args={["#cbdce4", 170, 520]} />
-                  <ambientLight intensity={0.45} />
-                  <hemisphereLight args={["#ffe9d2", "#a77b63", 1]} />
-                  <directionalLight
-                    position={[-30, 70, 25]}
-                    intensity={2.4}
-                    color="#fff0d5"
-                    shadow-radius={4}
-                    castShadow
-                    shadow-mapSize={[2048, 2048]}
-                    shadow-bias={-0.0002}
-                    shadow-normalBias={0.06}
-                    shadow-camera-left={-50}
-                    shadow-camera-right={Math.max(
-                      70,
-                      ...projects.map(
-                        (p) =>
-                          districtPosition(
-                            p.plot,
-                            Math.max(0, ...habitats.map((h) => h.plot)),
-                          )[0] + 50,
-                      ),
-                    )}
-                    shadow-camera-top={100}
-                    shadow-camera-bottom={-100}
+                  <Warmup onReady={() => setWarm(true)} />
+                  <PerformanceMonitor
+                    bounds={(hz) => (hz > 100 ? [60, 100] : [50, 60])}
+                    onDecline={() => setQuality((q) => Math.min(3, q + 1))}
                   />
-                  <group position={[0, -0.2, 0]}>
-                    <MarsTerrain projects={projects} />
+                  <Opening
+                    motion={motion}
+                    world={world}
+                    ready={projects.length > 0}
+                  />
+                  <Sky />
+                  <Lighting mood={mood} motion={motion} world={world} />
+                  <group>
+                    <Land world={world} density={detail.grass} />
+                    <River world={world} />
+                    <Landmarks world={world} motion={motion} />
+                    <Wildlife world={world} />
+                    <Critters world={world} motion={motion} />
+                    <Puffs />
+                    <Touch world={world} motion={motion} />
                     {projects.length === 0 && (
-                      <>
-                        <VillageLandscape radius={20} motion={motion} />
-                      </>
+                      <VillageLandscape lamps={world.districts[0].lamps} />
                     )}
-
-                    {projects.map((project) => (
+                    {projects.map((project, i) => (
                       <ProjectDistrict
                         key={project.id}
+                        site={world.districts[i]}
                         project={project}
                         habitats={habitats.filter(
                           (h) => h.projectId === project.id,
@@ -1254,11 +1601,14 @@ export default function City({
                     projects={projects}
                     habitats={habitats}
                     focusHabitat={focusHabitat}
+                    motion={motion}
+                    world={world}
                   />
                 </Canvas>
               </Suspense>
             </Boundary>
-            <div className="city-labels" ref={labels} />
+            {!warm && <Preparing />}
+            <div className="city-labels" data-ready={warm} ref={labels} />
           </div>
         </LabelPortal.Provider>
       </VillageExtent.Provider>

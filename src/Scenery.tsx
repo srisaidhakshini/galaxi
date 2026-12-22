@@ -1,7 +1,12 @@
-import { useRef } from "react";
+import { useEffect, useMemo } from "react";
 import { RoundedBox } from "@react-three/drei";
-import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import { bake, box, type Part } from "./scene/bake";
+import { seeded, type District } from "./scene/layout";
+import { Spray, Water } from "./scene/Life";
+import { mats } from "./scene/materials";
+
+const flat = new THREE.PlaneGeometry();
 
 export const siteColours = [
   "#e77f62",
@@ -33,308 +38,296 @@ function Block({
     </RoundedBox>
   );
 }
-export function WindTree({
-  x,
-  z,
-  index,
-  motion,
-}: {
-  x: number;
-  z: number;
-  index: number;
-  motion: boolean;
-}) {
-  const crown = useRef<THREE.Group>(null);
-  useFrame(({ clock }) => {
-    if (crown.current) {
-      crown.current.rotation.z = motion
-        ? Math.sin(clock.elapsedTime * 0.85 + index) * 0.035
-        : 0;
-      crown.current.rotation.x = motion
-        ? Math.cos(clock.elapsedTime * 0.65 + index) * 0.018
-        : 0;
+const IRON = "#2f4a4b";
+
+function furniture(lamps: District["lamps"]) {
+  const lathe = (points: [number, number][]) =>
+    new THREE.LatheGeometry(
+      points.map(([x, y]) => new THREE.Vector2(x, y)),
+      48,
+    );
+  const stone = bake(
+    [
+      {
+        geo: lathe([
+          [2.2, -0.05],
+          [2.2, 0.1],
+          [2.08, 0.14],
+          [2.05, 0.4],
+          [2.18, 0.46],
+          [2.2, 0.56],
+          [2.12, 0.62],
+          [1.88, 0.62],
+          [1.82, 0.56],
+          [1.82, 0.1],
+        ]),
+        color: "#d3c5aa",
+      },
+      {
+        geo: lathe([
+          [0.52, 0.1],
+          [0.5, 0.36],
+          [0.3, 0.46],
+          [0.2, 0.62],
+          [0.18, 1.0],
+          [0.26, 1.12],
+          [0.34, 1.2],
+          [0.78, 1.42],
+          [0.86, 1.5],
+          [0.84, 1.56],
+          [0.76, 1.53],
+          [0.4, 1.4],
+          [0.12, 1.36],
+        ]),
+        color: "#dccfb6",
+      },
+      {
+        geo: lathe([
+          [0.13, 1.34],
+          [0.09, 1.5],
+          [0.13, 1.6],
+          [0.1, 1.7],
+          [0.0, 1.76],
+        ]),
+        color: "#dccfb6",
+      },
+    ],
+    { density: 0.55, shade: (p) => 0.74 + Math.min(1, Math.max(0, p.y)) * 0.3 },
+  );
+
+  const wood: Part[] = [],
+    iron: Part[] = [],
+    plain: Part[] = [];
+  // Two benches face the water.
+  for (const side of [-1, 1]) {
+    const seat = new THREE.Matrix4()
+      .makeTranslation(side * 3.75, 0, 0)
+      .multiply(new THREE.Matrix4().makeRotationY(-side * (Math.PI / 2)));
+    const put = (list: Part[], part: Part) => {
+      const g = part.geo.clone();
+      if (part.turn) g.rotateX(part.turn[0]);
+      g.translate(...part.at!).applyMatrix4(seat);
+      list.push({ geo: g, color: part.color });
+    };
+    for (let i = 0; i < 4; i++)
+      put(
+        wood,
+        box(
+          [0, 0.53, -0.2 + i * 0.145],
+          [1.9, 0.06, 0.12],
+          i % 2 ? "#b98a5d" : "#a97a50",
+        ),
+      );
+    for (let i = 0; i < 3; i++)
+      put(
+        wood,
+        box(
+          [0, 0.78 + i * 0.17, -0.31 - i * 0.03],
+          [1.9, 0.12, 0.05],
+          i % 2 ? "#b98a5d" : "#a97a50",
+          [-0.16, 0, 0],
+        ),
+      );
+    for (const x of [-0.76, 0.76]) {
+      put(iron, box([x, 0.27, 0.2], [0.06, 0.54, 0.06], IRON));
+      put(iron, box([x, 0.62, -0.31], [0.06, 1.24, 0.06], IRON, [-0.1, 0, 0]));
+      put(iron, box([x, 0.76, 0], [0.06, 0.05, 0.6], IRON));
+    }
+  }
+  // Raised flower beds.
+  const greens: Part[] = [],
+    card = new THREE.PlaneGeometry(0.42, 0.42),
+    random = seeded(29);
+  for (const [z, colours] of [
+    [-3.8, ["#ef8a9c", "#ffd7dc", "#e4647f"]],
+    [3.8, ["#f7bf4f", "#ffe7a0", "#f2944a"]],
+  ] as [number, string[]][]) {
+    for (const edge of [-0.36, 0.36])
+      wood.push(box([0, 0.19, z + edge], [1.95, 0.38, 0.08], "#96704e"));
+    for (const end of [-0.94, 0.94])
+      wood.push(box([end, 0.19, z], [0.08, 0.4, 0.78], "#87633f"));
+    plain.push(box([0, 0.28, z], [1.84, 0.1, 0.68], "#4d382a"));
+    for (let i = 0; i < 150; i++) {
+      const bloom = i > 70;
+      greens.push({
+        geo: card,
+        scale: bloom ? 0.42 : 0.85,
+        at: [
+          (random() - 0.5) * 1.75,
+          0.4 + random() * 0.16 + (bloom ? 0.12 : 0),
+          z + (random() - 0.5) * 0.58,
+        ],
+        turn: [-0.2 - random() * 0.9, random() * 6, random() * 6],
+        color: bloom
+          ? colours[i % 3]
+          : ["#5d8a45", "#75a050", "#4c7a40"][i % 3],
+      });
+    }
+  }
+  // Lamps, with strings of bulbs swagged between them.
+  const bulbs: THREE.Vector3[] = [],
+    heads: THREE.Vector3[] = [];
+  const posts = lamps.map(([x, z]) => new THREE.Vector3(x, 0, z));
+  const glow: Part[] = [],
+    flags: Part[] = [];
+  const pennant = new THREE.PlaneGeometry(0.3, 0.36, 4, 5).translate(
+    0,
+    -0.18,
+    0,
+  );
+  {
+    const p = pennant.getAttribute("position");
+    for (let i = 0; i < p.count; i++)
+      p.setX(i, p.getX(i) * (1 + p.getY(i) / 0.37));
+  }
+  posts.forEach((p, i) => {
+    iron.push(
+      {
+        geo: new THREE.CylinderGeometry(0.13, 0.19, 0.3, 10),
+        at: [p.x, 0.12, p.z],
+        color: IRON,
+      },
+      {
+        geo: new THREE.CylinderGeometry(0.04, 0.06, 2.75, 10),
+        at: [p.x, 1.5, p.z],
+        color: IRON,
+      },
+      {
+        geo: new THREE.TorusGeometry(0.07, 0.022, 6, 14).rotateX(Math.PI / 2),
+        at: [p.x, 2.2, p.z],
+        color: "#c79a55",
+      },
+      {
+        geo: new THREE.CylinderGeometry(0.15, 0.09, 0.07, 8),
+        at: [p.x, 2.88, p.z],
+        color: IRON,
+      },
+      {
+        geo: new THREE.ConeGeometry(0.25, 0.2, 8),
+        at: [p.x, 3.32, p.z],
+        color: IRON,
+      },
+      {
+        geo: new THREE.SphereGeometry(0.04, 8, 6),
+        at: [p.x, 3.45, p.z],
+        color: "#c79a55",
+      },
+    );
+    glow.push({
+      geo: new THREE.CylinderGeometry(0.17, 0.12, 0.33, 8),
+      at: [p.x, 3.07, p.z],
+      color: "#ffffff",
+    });
+    heads.push(new THREE.Vector3(p.x, 3.07, p.z));
+    const next = posts[(i + 1) % posts.length],
+      line = Array.from({ length: 21 }, (_, k) => {
+        const t = k / 20,
+          at = p.clone().lerp(next, t);
+        // Bow the string outward so it clears the fountain.
+        const push = 1 + 0.12 * Math.sin(t * Math.PI);
+        return new THREE.Vector3(
+          at.x * push,
+          3.2 - Math.sin(t * Math.PI) * 0.62,
+          at.z * push,
+        );
+      });
+    iron.push({
+      geo: new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3(line),
+        24,
+        0.012,
+        4,
+      ),
+      color: "#3b3a36",
+    });
+    // Pennants hang between the bulbs.
+    for (let k = 1; k < 20; k += 2) {
+      const [a, b] = [line[k - 1], line[k + 1]];
+      flags.push({
+        geo: pennant,
+        at: line[k].toArray() as [number, number, number],
+        turn: [0, -Math.atan2(b.z - a.z, b.x - a.x), 0],
+        color: ["#e8705a", "#f5c04e", "#4fa3a5", "#fff3dc", "#8f7cc9"][
+          ((k - 1) / 2 + i) % 5
+        ],
+      });
+    }
+    for (let k = 2; k < 20; k += 2) {
+      bulbs.push(line[k]);
+      glow.push({
+        geo: new THREE.SphereGeometry(0.062, 8, 6),
+        at: [line[k].x, line[k].y - 0.08, line[k].z],
+        color: "#ffffff",
+      });
     }
   });
-  return (
-    <group position={[x, 0, z]} rotation={[0, index * 1.13, 0]}>
-      <mesh position={[0, 0.85, 0]} castShadow>
-        <cylinderGeometry args={[0.095, 0.17, 1.7, 7]} />
-        <meshStandardMaterial color="#856249" />
-      </mesh>
-      <group ref={crown} position={[0, 1.25, 0]}>
-        <mesh position={[0, 0.2, 0]} rotation={[0, 0, 0.5]} castShadow>
-          <cylinderGeometry args={[0.065, 0.09, 0.9, 6]} />
-          <meshStandardMaterial color="#856249" />
-        </mesh>
-        {Array.from({ length: 15 }, (_, i) => {
-          const angle = i * 2.399;
-          const width = 0.25 + (i % 4) * 0.17;
-          return [
-            Math.sin(angle) * width,
-            0.45 + (i % 5) * 0.24,
-            Math.cos(angle) * width,
-            0.4 + (i % 3) * 0.12,
-          ];
-        }).map(([a, b, c, r], i) => (
-          <mesh key={i} position={[a, b, c]} castShadow>
-            <sphereGeometry args={[r, 28, 20]} />
-            <meshStandardMaterial
-              color={
-                ["#557c54", "#79965c", "#9aaa6a", "#6c905e"][(index + i) % 4]
-              }
-              roughness={0.95}
-            />
-          </mesh>
-        ))}
-      </group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]}>
-        <circleGeometry args={[0.6, 12]} />
-        <meshStandardMaterial color="#a3b47b" />
-      </mesh>
-    </group>
-  );
-}
-function Fountain({ motion }: { motion: boolean }) {
-  const spray = useRef<THREE.Group>(null),
-    ripples = useRef<THREE.Group>(null);
-  useFrame(({ clock }) => {
-    const t = motion ? clock.elapsedTime : 0;
-    spray.current?.children.forEach((m, i) => {
-      const phase = (t * 0.7 + i / 12) % 1;
-      m.position.y = 0.6 + Math.sin(phase * Math.PI) * 1.4;
-      const r = 0.1 + phase * 1.25,
-        angle = (i * Math.PI * 2) / 12;
-      m.position.x = Math.cos(angle) * r;
-      m.position.z = Math.sin(angle) * r;
-      m.scale.setScalar(0.65 + Math.sin(phase * Math.PI) * 0.4);
-    });
-    ripples.current?.children.forEach((m, i) => {
-      const phase = (t * 0.4 + i / 3) % 1;
-      m.scale.setScalar(0.25 + phase * 1.4);
-      (
-        m as THREE.Mesh<THREE.TorusGeometry, THREE.MeshStandardMaterial>
-      ).material.opacity = (1 - phase) * 0.5;
-    });
-  });
-  return (
-    <group>
-      <mesh position={[0, 0.15, 0]} receiveShadow castShadow>
-        <cylinderGeometry args={[2, 2.12, 0.3, 48]} />
-        <meshStandardMaterial color="#c8bdac" roughness={0.85} />
-      </mesh>
-      <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0.31, 0]} castShadow>
-        <torusGeometry args={[1.88, 0.14, 8, 48]} />
-        <meshStandardMaterial color="#eee4d0" />
-      </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.32, 0]}>
-        <circleGeometry args={[1.79, 48]} />
-        <meshStandardMaterial
-          color="#3ca9bd"
-          roughness={0.18}
-          metalness={0.3}
-        />
-      </mesh>
-      <mesh position={[0, 0.66, 0]} castShadow>
-        <cylinderGeometry args={[0.17, 0.3, 0.75, 12]} />
-        <meshStandardMaterial color="#899da2" metalness={0.6} roughness={0.3} />
-      </mesh>
-      <mesh position={[0, 1.15, 0]}>
-        <cylinderGeometry args={[0.04, 0.085, 0.9, 8]} />
-        <meshStandardMaterial color="#b4edf2" transparent opacity={0.8} />
-      </mesh>
-      <group ref={spray}>
-        {Array.from({ length: 12 }, (_, i) => (
-          <mesh key={i}>
-            <sphereGeometry args={[0.055, 5, 5]} />
-            <meshStandardMaterial color="#dbfbff" transparent opacity={0.8} />
-          </mesh>
-        ))}
-      </group>
-      <group ref={ripples}>
-        {[0, 1, 2].map((i) => (
-          <mesh
-            key={i}
-            rotation={[-Math.PI / 2, 0, 0]}
-            position={[0, 0.335 + i * 0.003, 0]}
-          >
-            <torusGeometry args={[1, 0.012, 4, 40]} />
-            <meshStandardMaterial
-              color="#c6eff0"
-              transparent
-              opacity={0.4}
-              depthWrite={false}
-            />
-          </mesh>
-        ))}
-      </group>
-    </group>
-  );
-}
-function GardenBed({ x, z, colour }: { x: number; z: number; colour: string }) {
-  return (
-    <group position={[x, 0, z]}>
-      <Block position={[0, 0.16, 0]} scale={[1.8, 0.3, 0.7]} colour="#bfaa8f" />
-      <Block
-        position={[0, 0.32, 0]}
-        scale={[1.62, 0.05, 0.52]}
-        colour="#705e49"
-      />
-      {Array.from({ length: 9 }, (_, i) => (
-        <group
-          key={i}
-          position={[
-            -0.66 + i * 0.165,
-            0.43 + (i % 2) * 0.06,
-            Math.sin(i * 2) * 0.12,
-          ]}
-        >
-          <mesh scale={[1, 0.65, 1]}>
-            <sphereGeometry args={[0.16, 16, 12]} />
-            <meshStandardMaterial color="#597c59" />
-          </mesh>
-          {[0, 1, 2, 3, 4].map((p) => (
-            <mesh
-              key={p}
-              position={[
-                Math.sin(p * 1.256) * 0.06,
-                0.12,
-                Math.cos(p * 1.256) * 0.06,
-              ]}
-            >
-              <sphereGeometry args={[0.048, 10, 8]} />
-              <meshStandardMaterial color={colour} />
-            </mesh>
-          ))}
-          <mesh position={[0, 0.14, 0]}>
-            <sphereGeometry args={[0.035, 10, 8]} />
-            <meshStandardMaterial color="#f5d48b" />
-          </mesh>
-        </group>
-      ))}
-    </group>
-  );
+  const result = {
+    stone,
+    wood: bake(wood, {
+      density: 0.9,
+      shade: (p) => 0.78 + Math.min(p.y, 0.8) * 0.28,
+    }),
+    iron: bake(iron),
+    soil: bake(plain),
+    plants: bake(greens, { keepUv: true }),
+    glow: bake(glow),
+    flags: bake(flags, { keepUv: true }),
+    heads,
+  };
+  card.dispose();
+  return result;
 }
 
-function ParkBench({ x, z, angle }: { x: number; z: number; angle: number }) {
-  return (
-    <group position={[x, 0, z]} rotation={[0, angle, 0]}>
-      {[-0.66, 0.66].map((x) => (
-        <Block
-          key={x}
-          position={[x, 0.28, 0]}
-          scale={[0.09, 0.52, 0.55]}
-          colour="#365c60"
-        />
-      ))}
-      {[0, 1, 2, 3].map((i) => (
-        <Block
-          key={i}
-          position={[0, 0.55, -0.23 + i * 0.15]}
-          scale={[1.85, 0.08, 0.12]}
-          colour={i % 2 ? "#bc8e63" : "#cb9b70"}
-        />
-      ))}
-      {[-0.76, 0.76].map((x) => (
-        <Block
-          key={x}
-          position={[x, 0.86, -0.3]}
-          scale={[0.06, 0.72, 0.06]}
-          colour="#365c60"
-        />
-      ))}
-      {[0, 1, 2].map((i) => (
-        <Block
-          key={i}
-          position={[0, 0.85 + i * 0.16, -0.32]}
-          scale={[1.85, 0.1, 0.07]}
-          colour="#bc8e63"
-        />
-      ))}
-    </group>
+/** The shared square: a tiered fountain, benches, planting and lamplight. */
+export function VillageLandscape({ lamps }: { lamps: District["lamps"] }) {
+  const built = useMemo(() => furniture(lamps), [lamps]);
+  useEffect(
+    () => () => {
+      for (const part of Object.values(built))
+        if (part instanceof THREE.BufferGeometry) part.dispose();
+    },
+    [built],
   );
-}
-
-export function VillageLandscape({
-  radius,
-  motion,
-  sites = [],
-}: {
-  radius: number;
-  motion: boolean;
-  sites?: [number, number, number][];
-}) {
   return (
-    <group>
-      {/* A continuous pedestrian square; furnishings sit outside the walking routes. */}
+    <group dispose={null}>
       <mesh
-        rotation={[-Math.PI / 2, 0, 0]}
-        position={[0, 0.016, 0]}
+        geometry={built.stone}
+        material={mats.slab()}
+        castShadow
         receiveShadow
-      >
-        <circleGeometry args={[5.1, 80]} />
-        <meshStandardMaterial color="#d8c7a8" roughness={0.95} />
-      </mesh>
-      {[2.5, 4.85].map((r) => (
-        <mesh key={r} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.023, 0]}>
-          <ringGeometry args={[r, r + 0.1, 80]} />
-          <meshStandardMaterial color="#b7a385" roughness={1} />
-        </mesh>
-      ))}
-      {Array.from({ length: 48 }, (_, i) => (
-        <mesh
-          key={i}
-          rotation={[-Math.PI / 2, 0, (i * Math.PI) / 24]}
-          position={[0, 0.026, 0]}
-        >
-          <ringGeometry
-            args={[4.96, 5.11, 1, 1, (i * Math.PI) / 24, Math.PI / 24 - 0.012]}
+      />
+      <mesh
+        geometry={built.wood}
+        material={mats.timber()}
+        castShadow
+        receiveShadow
+      />
+      <mesh geometry={built.iron} material={mats.metal()} castShadow />
+      <mesh geometry={built.soil} material={mats.paint()} receiveShadow />
+      <mesh geometry={built.plants} material={mats.leaf()} receiveShadow />
+      <mesh geometry={built.glow} material={mats.bulb()} />
+      <mesh geometry={built.flags} material={mats.cloth()} castShadow />
+      <Water radius={1.84} y={0.47} />
+      <Water radius={0.8} y={1.49} />
+      <Spray />
+      {built.heads.map((at, i) => (
+        <group key={i}>
+          <sprite
+            position={at}
+            scale={2.9}
+            material={mats.halo()}
+            raycast={() => null}
           />
-          <meshStandardMaterial color={i % 2 ? "#c2ae8e" : "#e9d9bc"} />
-        </mesh>
-      ))}
-      <Fountain motion={motion} />
-      <ParkBench x={-3.65} z={0} angle={Math.PI / 2} />
-      <ParkBench x={3.65} z={0} angle={-Math.PI / 2} />
-      <GardenBed x={0} z={-3.75} colour="#dc8e99" />
-      <GardenBed x={0} z={3.75} colour="#e9b45c" />
-      {[-1, 1].map((side) => (
-        <group key={side} position={[side * 4.4, 0, 1.65]}>
-          <Block
-            position={[0, 0.08, 0]}
-            scale={[0.28, 0.16, 0.28]}
-            colour="#a99e8a"
+          <mesh
+            position={[at.x, 0.075, at.z]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            scale={5.5}
+            geometry={flat}
+            material={mats.pool()}
+            raycast={() => null}
           />
-          <mesh position={[0, 1.3, 0]} castShadow>
-            <cylinderGeometry args={[0.035, 0.065, 2.5, 12]} />
-            <meshStandardMaterial
-              color="#31595c"
-              metalness={0.45}
-              roughness={0.45}
-            />
-          </mesh>
-          <mesh position={[0, 2.6, 0]}>
-            <sphereGeometry args={[0.18, 20, 16]} />
-            <meshStandardMaterial
-              color="#fff0cc"
-              emissive="#ffd690"
-              emissiveIntensity={0.6}
-            />
-          </mesh>
-          <mesh position={[0, 2.8, 0]}>
-            <coneGeometry args={[0.27, 0.18, 20]} />
-            <meshStandardMaterial color="#31595c" />
-          </mesh>
         </group>
       ))}
-      {Array.from({ length: 9 }, (_, i) => {
-        const angle = i * 2.399;
-        const r = Math.min(radius - 2.5, 12 + (i % 3) * 2);
-        const x = Math.sin(angle) * r,
-          z = Math.cos(angle) * r;
-        if (sites.some(([a, , b]) => Math.hypot(x - a, z - b) < 4.5))
-          return null;
-        return <WindTree key={i} x={x} z={z} index={i} motion={motion} />;
-      })}
     </group>
   );
 }
