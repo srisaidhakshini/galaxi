@@ -12,7 +12,7 @@ React · TypeScript · Three.js · Express · SQLite
 
 </div>
 
-![Galaxi village by day: four tiled cottages around a fountain square, with a river, stone bridge, windmill, lavender field and hot-air balloons behind them](docs/images/village-overview.png)
+![Galaxi by day: a list of houses on the left, and beside it the village with four tiled cottages around a fountain square, a river, a windmill and lavender fields](docs/images/village-overview.png)
 
 _The current source build, shown with sample projects and conversations. Screenshots do not contain private chat data._
 
@@ -22,7 +22,7 @@ _The current source build, shown with sample projects and conversations. Screens
   <img src="docs/images/village-opening.webp" alt="Animation of the village opening: bare land, then cottages, trees and lavender grow into view as the camera settles" width="760" />
 </p>
 
-- **Four times of day.** Choose dawn, day, dusk or night. The sky, sun, shadows, water, windows and lamps all follow, and Galaxi remembers your choice. Look for mist on the river at dawn and shooting stars at night.
+- **Four times of day.** Choose dawn, day, dusk or night. The sky, sun, shadows, water, windows and lamps all follow, and at night the whole interface goes dark with them. Galaxi remembers your choice. Look for mist on the river at dawn and shooting stars at night.
 - **A real landscape.** Rolling hills, wind-blown grass, a flowing river with a stone bridge, a turning windmill, lavender rows and drifting balloons. Each cottage has its own back garden: washing on the line, a vegetable patch or beehives.
 - **Good company.** Sheep graze, hens lead their chicks, ducks paddle in line, a cat patrols the fountain and a fish sometimes leaps from the river.
 - **It answers you.** Hens scatter from your pointer and sheep look up at it. Click an animal to pet it, the river to splash, or the grass to send up petals. Doors open when you choose a house, and workers wave back when you point at them.
@@ -51,26 +51,28 @@ _The current source build, shown with sample projects and conversations. Screens
 Select a house to inspect its chat. Panels stay scoped to the selected house; a disconnected chat does not silently show another conversation.
 
 <p align="center">
-  <img src="docs/images/chat-house.jpg" alt="A cottage up close with its door open, a worker carrying bricks past the window boxes, and bunting strung from the lamp post" width="640" />
+  <img src="docs/images/chat-house.jpg" alt="A cottage up close with its red door open, and its Codex conversation in the panel beside it" width="980" />
 </p>
 
-| Panel        | What you see                                                                                                                                      |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Chat**     | Recent public messages. New messages stay in view when you are at the bottom; scrolling up keeps your reading position.                           |
-| **Activity** | Recorded messages, commands, file edits, plans and supported tool calls for the latest or selected turn.                                          |
-| **Changes**  | Recorded file patches and file-writing commands. Shell-based edits may have command output without a patch.                                       |
-| **Checks**   | Recorded verification commands, their output and reported exit codes when available. A completed command alone does not verify the whole project. |
-| **History**  | The 20 most recent recorded turns. Open an earlier request to inspect its messages, changes and checks, then return to **Latest turn (live)**.    |
+| Panel        | What you see                                                                                                                                                |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Houses**   | Every house in the project, drawn at its relative size with its own door colour. A window is lit while someone is working there. Rename or add houses here. |
+| **Chat**     | Recent public messages. New messages stay in view when you are at the bottom; scrolling up keeps your reading position.                                     |
+| **Activity** | Recorded messages, commands, file edits, plans and supported tool calls for the latest or selected turn.                                                    |
+| **Changes**  | Recorded file patches and file-writing commands. Shell-based edits may have command output without a patch.                                                 |
+| **Checks**   | Recorded verification commands, their output and reported exit codes when available. A completed command alone does not verify the whole project.           |
+| **History**  | The 20 most recent recorded turns. Open an earlier request to inspect its messages, changes and checks, then return to **Latest turn**.                     |
 
 <p align="center">
-  <a href="docs/images/chat-panel.png"><img src="docs/images/chat-panel.png" alt="Chat panel showing the selected house's conversation, recent public messages and live update status" width="31%" /></a>
-  <a href="docs/images/checks-panel.png"><img src="docs/images/checks-panel.png" alt="Checks panel showing a recorded production build command, exit code and expandable output" width="31%" /></a>
-  <a href="docs/images/history-panel.png"><img src="docs/images/history-panel.png" alt="History panel listing three recorded requests for the same chat house" width="31%" /></a>
+  <a href="docs/images/houses-panel.png"><img src="docs/images/houses-panel.png" alt="Houses panel drawing four houses side by side at their relative sizes, with prompt counts" width="24%" /></a>
+  <a href="docs/images/chat-panel.png"><img src="docs/images/chat-panel.png" alt="Chat panel showing the selected house's conversation" width="24%" /></a>
+  <a href="docs/images/changes-panel.png"><img src="docs/images/changes-panel.png" alt="Changes panel showing two edited files with added and removed lines" width="24%" /></a>
+  <a href="docs/images/checks-panel.png"><img src="docs/images/checks-panel.png" alt="Checks panel showing a failed test run followed by a passing one and a build" width="24%" /></a>
 </p>
 
-_Conversation, checks and history panels, illustrated with sample data. Select an image to view it at full size._
+_Houses, chat, changes and checks, shown with sample data. Select an image to view it at full size._
 
-The **Live mirror** indicator shows when the companion last checked the chat. Delayed updates and disconnected sources are labelled, and **Refresh** requests a fresh snapshot. The observer reads recorded activity every two seconds; the browser also polls every five seconds as a fallback to live update notifications. Recorded activity can still lag the Codex desktop.
+The **Live** indicator shows when the companion last checked the chat. Delayed updates and disconnected sources are labelled, and **Refresh** requests a fresh snapshot. The observer reads recorded activity every two seconds; the browser also polls every five seconds as a fallback to live update notifications. Recorded activity can still lag the Codex desktop.
 
 ## Windows companion
 
@@ -85,7 +87,7 @@ The screenshots show this repository's current source build. The published **0.2
 ## Quick start
 
 1. **Install and open the companion.** Download the Windows installer above. Git and your own eligible Codex account are required; Node.js, npm and Codex are bundled.
-2. **Sign in and choose a project.** In the companion, select **Sign in with ChatGPT**, then **Connect repository** → **Choose project folder…**. Use an existing Git repository and configure its verification checks.
+2. **Sign in and choose a project.** In the companion, select **Sign in with ChatGPT**, then **Connect repository** → **Choose folder**. Use an existing Git repository and configure its verification checks.
 3. **Connect the website.** Open [Galaxi](https://galaxi.dhakshini.studio) on this computer and select **Connect installed companion**. Verify the website address in the local approval window and choose your browser permission.
 
 Keep the companion running. Use your system's default browser for the installed-app callback; the browser-popup option also works if you prefer another browser. Allow local-network access when prompted.
@@ -132,7 +134,7 @@ Watch connections persist. To attach a known chat when starting the controller, 
 4. Submit a coding prompt. The lead inspects and returns a structured plan; up to two implementation workers run at a time, each in its own worktree.
 5. Inspect Chat, Activity, Changes, Checks, and History. Genuine requests appear prominently in the project panel. Steering targets a specific active worker; it does not create another task.
 6. Successful execution plus passing controller-run checks upgrades the building once. A successful result is still **not applied** to your original checkout.
-7. In Changes, select **Apply verified result…** and confirm. Application uses fast-forward only, and refuses a dirty or moved original branch. Otherwise merge the retained branch yourself after review.
+7. In Changes, select **Apply verified result** and confirm. Application uses fast-forward only, and refuses a dirty or moved original branch. Otherwise merge the retained branch yourself after review.
 
 Repository scripts are executable local code. Register repositories and verification commands you trust. Controller verification commands run with your normal account permissions; agent commands use Codex's sandbox and approval policies. Task worktrees do not inherit ignored `node_modules`, virtual environments, or secrets. Give the agent appropriate setup instructions, or configure an explicit setup-and-verification command such as `npm ci; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm test` on Windows. Network requests from agent execution may require approval.
 
@@ -156,7 +158,7 @@ See [pairing and troubleshooting](docs/PAIRING.md) for browser permissions and [
 
 ## Village navigation
 
-Use **Move** to pan by dragging, or **Orbit** to rotate. **WASD** and the **arrow keys** pan while the scene has focus or the pointer is over it; typing in a field does not move the camera. The scene toolbar also offers rotate left/right, zoom, top-down view and reset buttons, and the switch at the top left changes the time of day. Focus a selected project from its panel. Worker badges open the real session details; walking, material carrying and hammering illustrate observed execution states. Enable **Reduced motion** to stop scene and page animation.
+Use **Move** to pan by dragging, or **Orbit** to rotate. **WASD** and the **arrow keys** pan while the scene has focus or the pointer is over it; typing in a field does not move the camera. The scene toolbar also offers rotate left/right, zoom, top-down view and reset buttons, and the switch at the top left changes the time of day. Choose **Whole village** to come back out, or focus a project from its panel. Worker badges open the real session details; walking, material carrying and hammering illustrate observed execution states. Enable **Reduced motion** to stop scene and page animation.
 
 ## Configuration
 
@@ -182,8 +184,10 @@ Results live under `.local/workspaces/<task-id>/integration`, with worker worktr
 
 - `src/City.tsx`, `src/VillageCraft.tsx`, `src/Scenery.tsx`: chat houses, cottages and gardens, fountain square, scene workers, camera and rendering fallback.
 - `src/scene/`: the world around the houses. `layout.ts` places the river, hills and landmarks; `atmosphere.ts`, `Sky.tsx` and `Lighting.tsx` handle the time of day; `Land.tsx`, `River.tsx`, `Landmarks.tsx`, `Critters.tsx` and `Life.tsx` draw what lives there; `Touch.tsx` answers the pointer; `materials.ts`, `textures.ts` and `bake.ts` build surfaces and shapes in memory.
-- `src/main.tsx`, `src/style.css`: project console, forms, approvals, replay and responsive layout.
-- `src/village-theme.css`, `src/food-weather.css`, `src/scene.css`: village styling, sea-glass and terracotta palette, responsive panels, scene controls and page motion.
+- `src/main.tsx`: project console, forms, approvals, replay and responsive layout.
+- `src/interface.css`: all interface styling, with day and night colours, responsive layout and page motion.
+- `src/House.tsx`, `src/houses.ts`: the drawn house marks and street, and the door colours shared with the 3D village.
+- `src/Recorded.tsx`: messages and patches in the panels.
 - `src/VillageWelcome.tsx`, `src/VillageStage.tsx`: the welcome page and the sample village behind it.
 - `src/WatchedChat.tsx`, `shared/observedViews.ts`: live chat panels, turn selection, recorded checks and file-change filtering.
 - `shared/domain.ts`: renderer-independent entities, lifecycle, dependency validation and completion predicate.
