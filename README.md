@@ -4,7 +4,7 @@
 
 ### A little world for your big ideas.
 
-A playful 3D village for your Codex projects. Each chat has its own detailed cottage, with tiled roofs, planted window boxes and paths leading to a shared fountain square. Follow recorded coding activity, inspect changes and checks, or send separate tasks to your own local companion.
+A living 3D village for your Codex projects. Each chat has its own cottage beside a shared fountain square, in a valley with a river, a windmill and lavender fields. Follow recorded coding activity, inspect changes and checks, or send separate tasks to your own local companion.
 
 **[Open Galaxi](https://galaxi.dhakshini.studio)** · **[Download for Windows](https://github.com/srisaidhakshini/galaxi-companion/releases/latest/download/Galaxi-Setup.exe)** · **[Quick start](#quick-start)** · **[Run from source](#run-from-source)**
 
@@ -12,26 +12,47 @@ React · TypeScript · Three.js · Express · SQLite
 
 </div>
 
-![Galaxi village with four chat houses around a sandstone fountain square, connected paths, trees and project navigation](docs/images/village-overview.png)
+![Galaxi village by day: four tiled cottages around a fountain square, with a river, stone bridge, windmill, lavender field and hot-air balloons behind them](docs/images/village-overview.png)
 
 _The current source build, shown with sample projects and conversations. Screenshots do not contain private chat data._
 
+## A village that feels alive
+
+<p align="center">
+  <img src="docs/images/village-opening.webp" alt="Animation of the village opening: bare land, then cottages, trees and lavender grow into view as the camera settles" width="760" />
+</p>
+
+- **Four times of day.** Choose dawn, day, dusk or night. The sky, sun, shadows, water, windows and lamps all follow, and Galaxi remembers your choice. Look for mist on the river at dawn and shooting stars at night.
+- **A real landscape.** Rolling hills, wind-blown grass, a flowing river with a stone bridge, a turning windmill, lavender rows and drifting balloons. Each cottage has its own back garden: washing on the line, a vegetable patch or beehives.
+- **Good company.** Sheep graze, hens lead their chicks, ducks paddle in line, a cat patrols the fountain and a fish sometimes leaps from the river.
+- **It answers you.** Hens scatter from your pointer and sheep look up at it. Click an animal to pet it, the river to splash, or the grass to send up petals. Doors open when you choose a house, and workers wave back when you point at them.
+- **Easy on your computer.** Everything is drawn in the browser, with no model or image downloads. Slower computers automatically use fewer pixels and thinner grass.
+- **Still when you want it.** **Reduced motion** stops all scene and page animation, and follows your system setting at first.
+
+<p align="center">
+  <img src="docs/images/times-of-day.jpg" alt="The same village at dawn, by day, at dusk and at night" width="980" />
+</p>
+
 ## One chat, one house
 
-| Feature                  | What it does                                                                                                                                                                 |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **A home for each chat** | Each Codex chat gets one persistent house on its own plot. Select the house or its name to open that chat's panel. Later prompts keep the same home.                         |
-| **Homes that grow**      | House size grows with recorded prompt count, up to 20 prompts. Tiled roofs, shutters, window boxes and stone steps give each home detail.                                    |
-| **A working village**    | Workers walk, collect materials, carry, place and hammer to illustrate observed activity. A paved fountain square, benches, planted beds and clear paths connect the houses. |
-| **Watch existing chats** | Keep prompting in Codex. Galaxi reads recorded activity without submitting another task or taking over approvals.                                                            |
-| **Run separate tasks**   | An optional local runner coordinates a lead and isolated implementation workers, checks their results, and leaves application to you.                                        |
-| **Connect a browser**    | Approve the hosted website in the local companion. View-only is the default; optionally enable prompts that run on your computer. Access expires and is revocable.           |
+| Feature                  | What it does                                                                                                                                                       |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **A home for each chat** | Each Codex chat gets one persistent house on its own plot. Select the house or its name to open that chat's panel. Later prompts keep the same home.               |
+| **Homes that grow**      | House size grows with recorded prompt count, up to 20 prompts. Tiled roofs, shutters, window boxes and back gardens set each home apart.                           |
+| **A working village**    | Workers walk, collect materials, carry, place and hammer to illustrate observed activity. They cheer when work completes and wave when they need you.              |
+| **Watch existing chats** | Keep prompting in Codex. Galaxi reads recorded activity without submitting another task or taking over approvals.                                                  |
+| **Run separate tasks**   | An optional local runner coordinates a lead and isolated implementation workers, checks their results, and leaves application to you.                              |
+| **Connect a browser**    | Approve the hosted website in the local companion. View-only is the default; optionally enable prompts that run on your computer. Access expires and is revocable. |
 
 > Construction is a visual interpretation of recorded activity, not a measured percentage of code completion. Watching a chat does not claim that Galaxi ran verification or award verified-task upgrades.
 
 ## Follow the work inside each house
 
 Select a house to inspect its chat. Panels stay scoped to the selected house; a disconnected chat does not silently show another conversation.
+
+<p align="center">
+  <img src="docs/images/chat-house.jpg" alt="A cottage up close with its door open, a worker carrying bricks past the window boxes, and bunting strung from the lamp post" width="640" />
+</p>
 
 | Panel        | What you see                                                                                                                                      |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -128,14 +149,14 @@ No manual code copying is needed for this flow. **Manual connection with a code*
 Prompt-enabled browsers can submit, steer and stop tasks in already-registered projects. Repository setup, runtime approvals and applying results stay in the local app. No developer-funded cloud AI service is used; work runs on the user's computer under their own Codex access and limits.
 
 <p align="center">
-  <img src="docs/images/connection-setup.png" alt="Galaxi welcome page with a village illustration and options for connecting the local companion" width="980" />
+  <img src="docs/images/connection-setup.png" alt="Galaxi welcome page with the live 3D village behind the options for connecting the local companion" width="980" />
 </p>
 
 See [pairing and troubleshooting](docs/PAIRING.md) for browser permissions and [deployment details](docs/DEPLOYMENT.md) for the static hosting boundary. Vercel hosts the frontend; it does not run the local companion.
 
 ## Village navigation
 
-Use **Move** to pan by dragging, or **Orbit** to rotate. **WASD** and the **arrow keys** pan while the scene has focus or the pointer is over it; typing in a field does not move the camera. The scene toolbar also offers rotate left/right, zoom, top-down view and reset buttons. Focus a selected project from its panel. Worker badges open the real session details; walking, material carrying and hammering illustrate observed execution states. Enable reduced motion to stop scene animation.
+Use **Move** to pan by dragging, or **Orbit** to rotate. **WASD** and the **arrow keys** pan while the scene has focus or the pointer is over it; typing in a field does not move the camera. The scene toolbar also offers rotate left/right, zoom, top-down view and reset buttons, and the switch at the top left changes the time of day. Focus a selected project from its panel. Worker badges open the real session details; walking, material carrying and hammering illustrate observed execution states. Enable **Reduced motion** to stop scene and page animation.
 
 ## Configuration
 
@@ -159,9 +180,11 @@ Results live under `.local/workspaces/<task-id>/integration`, with worker worktr
 
 ## Structure
 
-- `src/City.tsx`, `src/VillageCraft.tsx`, `src/Scenery.tsx`: chat houses, village layout, detailed cottages, fountain square, scene workers, camera and rendering fallback.
+- `src/City.tsx`, `src/VillageCraft.tsx`, `src/Scenery.tsx`: chat houses, cottages and gardens, fountain square, scene workers, camera and rendering fallback.
+- `src/scene/`: the world around the houses. `layout.ts` places the river, hills and landmarks; `atmosphere.ts`, `Sky.tsx` and `Lighting.tsx` handle the time of day; `Land.tsx`, `River.tsx`, `Landmarks.tsx`, `Critters.tsx` and `Life.tsx` draw what lives there; `Touch.tsx` answers the pointer; `materials.ts`, `textures.ts` and `bake.ts` build surfaces and shapes in memory.
 - `src/main.tsx`, `src/style.css`: project console, forms, approvals, replay and responsive layout.
-- `src/village-theme.css`, `src/food-weather.css`, `src/VillageWelcome.tsx`: village styling, sea-glass and terracotta palette, responsive panels and offline welcome illustration.
+- `src/village-theme.css`, `src/food-weather.css`, `src/scene.css`: village styling, sea-glass and terracotta palette, responsive panels, scene controls and page motion.
+- `src/VillageWelcome.tsx`, `src/VillageStage.tsx`: the welcome page and the sample village behind it.
 - `src/WatchedChat.tsx`, `shared/observedViews.ts`: live chat panels, turn selection, recorded checks and file-change filtering.
 - `shared/domain.ts`: renderer-independent entities, lifecycle, dependency validation and completion predicate.
 - `server/codex.ts`: stdio App Server JSON-RPC adapter.
