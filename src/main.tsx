@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import City, { type CameraCommand } from "./City";
+import { isMood, moods, type Mood } from "./scene/atmosphere";
 import { WatchDialog, WatchedChat } from "./WatchedChat";
 import { Icon } from "./Icon";
 import { HabitatsPanel } from "./HabitatsPanel";
@@ -140,6 +141,32 @@ function RequestCard({
     </article>
   );
 }
+/** A figure that counts to its new value instead of jumping. */
+function Count({ value, motion }: { value: number; motion: boolean }) {
+  const [shown, setShown] = useState(motion ? 0 : value);
+  const from = useRef(shown);
+  useEffect(() => {
+    if (!motion) {
+      from.current = value;
+      setShown(value);
+      return;
+    }
+    const start = from.current,
+      began = performance.now();
+    let frame = 0;
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - began) / 650);
+      from.current = Math.round(start + (value - start) * (1 - (1 - t) ** 3));
+      setShown(from.current);
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [value, motion]);
+  return (
+    <strong aria-label={String(value)}>{String(shown).padStart(2, "0")}</strong>
+  );
+}
 function App() {
   const [state, setState] = useState<Snapshot>();
   const [error, setError] = useState("");
@@ -166,10 +193,19 @@ function App() {
   const [simple, setSimple] = useState(
     localStorage.getItem("city-simple") === "true",
   );
+  const [mood, setMood] = useState<Mood>(() => {
+    const saved = localStorage.getItem("city-mood");
+    return isMood(saved) ? saved : "day";
+  });
   const [motion, setMotion] = useState(
     localStorage.getItem("city-motion") !== "reduced" &&
       !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
+  // The page follows the light in the village, and the same motion choice.
+  useEffect(() => {
+    document.documentElement.dataset.mood = mood;
+    document.documentElement.dataset.motion = motion ? "on" : "off";
+  }, [mood, motion]);
   const [reset, setReset] = useState(0);
   const [pan, setPan] = useState(true);
   const [cameraCommand, setCameraCommand] = useState<CameraCommand>();
@@ -733,7 +769,7 @@ function App() {
               <Icon name="city" />
             </span>
             <span>
-              <strong>{projects.length.toString().padStart(2, "0")}</strong>
+              <Count value={projects.length} motion={motion} />
               <small>Projects</small>
             </span>
           </div>
@@ -742,18 +778,16 @@ function App() {
               <Icon name="workers" />
             </span>
             <span>
-              <strong>{activeWorkers.toString().padStart(2, "0")}</strong>
+              <Count value={activeWorkers} motion={motion} />
               <small>Workers on site</small>
             </span>
           </div>
           <div>
             <span className="stat-icon green">
-              <Icon name="city" />
+              <Icon name="home" />
             </span>
             <span>
-              <strong>
-                {String(state?.habitats?.length || 0).padStart(2, "0")}
-              </strong>
+              <Count value={state?.habitats?.length || 0} motion={motion} />
               <small>Buildings</small>
             </span>
           </div>
@@ -762,11 +796,12 @@ function App() {
               <Icon name="eye" />
             </span>
             <span>
-              <strong>
-                {String(
-                  state?.observedChats?.filter((c) => c.connected).length || 0,
-                ).padStart(2, "0")}
-              </strong>
+              <Count
+                value={
+                  state?.observedChats?.filter((c) => c.connected).length || 0
+                }
+                motion={motion}
+              />
               <small>Chats connected</small>
             </span>
           </div>
@@ -816,10 +851,34 @@ function App() {
         <section className={`city-shell ${project ? "with-panel" : ""}`}>
           <div className="world">
             <div className="world-top">
-              <span>
-                <span className="live-dot" /> OUTPOST VIEW{" "}
-                <small>PROJECT DISTRICTS / HABITAT SITES</small>
-              </span>
+              {!simple ? (
+                <div
+                  className="time-of-day"
+                  style={
+                    { "--mood": moods.indexOf(mood) } as React.CSSProperties
+                  }
+                  role="group"
+                  aria-label="Time of day"
+                >
+                  {moods.map((m) => (
+                    <button
+                      key={m}
+                      data-time-of-day={m}
+                      aria-pressed={mood === m}
+                      aria-label={m[0].toUpperCase() + m.slice(1)}
+                      onClick={() => {
+                        setMood(m);
+                        localStorage.setItem("city-mood", m);
+                      }}
+                    >
+                      <Icon name={m} size={15} />
+                      <span>{m[0].toUpperCase() + m.slice(1)}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <i />
+              )}
               <div>
                 <button
                   title="Reset city camera"
@@ -830,7 +889,7 @@ function App() {
                     setReset((x) => x + 1);
                   }}
                 >
-                  ⌂ <span>Reset view</span>
+                  <Icon name="home" size={14} /> <span>Reset view</span>
                 </button>
                 <button
                   aria-pressed={simple}
@@ -853,6 +912,7 @@ function App() {
               }}
               onWorker={setWorker}
               motion={motion}
+              mood={mood}
               simple={simple}
               reset={reset}
               focus={focus}
@@ -888,14 +948,14 @@ function App() {
                     aria-pressed={pan}
                     onClick={() => setPan(true)}
                   >
-                    ✥ Move
+                    <Icon name="move" size={14} /> Move
                   </button>
                   <button
                     aria-label="Orbit camera with drag"
                     aria-pressed={!pan}
                     onClick={() => setPan(false)}
                   >
-                    ⟳ Orbit
+                    <Icon name="orbit" size={14} /> Orbit
                   </button>
                 </div>
                 <div>
@@ -903,29 +963,29 @@ function App() {
                     aria-label="Rotate camera left"
                     onClick={() => moveCamera("left")}
                   >
-                    ↶
+                    <Icon name="turnLeft" size={16} />
                   </button>
                   <button
                     aria-label="Rotate camera right"
                     onClick={() => moveCamera("right")}
                   >
-                    ↷
+                    <Icon name="turnRight" size={16} />
                   </button>
                   <span />
                   <button aria-label="Zoom in" onClick={() => moveCamera("in")}>
-                    ＋
+                    <Icon name="plus" size={16} />
                   </button>
                   <button
                     aria-label="Zoom out"
                     onClick={() => moveCamera("out")}
                   >
-                    −
+                    <Icon name="minus" size={16} />
                   </button>
                   <button
                     aria-label="Top down view"
                     onClick={() => moveCamera("top")}
                   >
-                    ▦
+                    <Icon name="top" size={16} />
                   </button>
                 </div>
               </div>
@@ -1690,3 +1750,4 @@ createRoot(document.getElementById("root")!).render(
   window.location.pathname === "/connect" ? <ApproveBrowser /> : <App />,
 );
 import "./food-weather.css";
+import "./scene.css";
