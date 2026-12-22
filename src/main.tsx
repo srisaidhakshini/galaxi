@@ -5,6 +5,10 @@ import { isMood, moods, type Mood } from "./scene/atmosphere";
 import { WatchDialog, WatchedChat } from "./WatchedChat";
 import { Icon } from "./Icon";
 import { HabitatsPanel } from "./HabitatsPanel";
+import { HouseMark, Mark } from "./House";
+import { Patch, Prose } from "./Recorded";
+import { count, houseStatus, sentence, when, working } from "./houses";
+import { habitatPromptCount } from "../shared/habitatGrowth";
 import {
   level,
   terminal,
@@ -14,6 +18,7 @@ import {
   type Task,
   type Worker,
   type PendingRequest,
+  type ObservedChat,
 } from "../shared/domain";
 import {
   CompanionClient,
@@ -21,26 +26,26 @@ import {
   type CompanionConnection,
 } from "./companionClient";
 import { ConnectCompanion, BrowserConnections } from "./CompanionPanel";
-import "./style.css";
-import "./village-theme.css";
+import "@fontsource-variable/national-park";
+import "@fontsource/ibm-plex-mono/latin-400.css";
+import "./interface.css";
 import { pairedMutationAllowed } from "../shared/companionPermissions";
 import { ApproveBrowser, DesktopSetup } from "./DesktopSetup";
 const companion = new CompanionClient();
 async function api(path: string, body?: unknown) {
   return companion.request(path, body);
 }
+const tone = (status: string) =>
+  ["succeeded", "passed", "completed"].includes(status)
+    ? "good"
+    : status === "failed"
+      ? "bad"
+      : status === "waiting"
+        ? "ask"
+        : undefined;
 function Badge({ status }: { status: string }) {
   return (
-    <span className={`badge ${status.replaceAll(" ", "-")}`}>
-      <span aria-hidden="true">
-        {status === "succeeded" || status === "passed"
-          ? "✓"
-          : status === "failed"
-            ? "!"
-            : status === "cancelled" || status === "interrupted"
-              ? "■"
-              : "●"}
-      </span>{" "}
+    <span className="badge" data-tone={tone(status)}>
       {status}
     </span>
   );
@@ -55,19 +60,17 @@ function RequestCard({
   const [answers, setAnswers] = useState<Record<string, string>>({});
   return (
     <article className="request">
-      <div className="eyebrow">ACTION NEEDED · {request.workerId}</div>
-      <strong>
+      <h3>
         {request.method.includes("UserInput")
-          ? "Your worker has a question"
-          : "Codex is requesting permission"}
-      </strong>
+          ? `${request.workerId} has a question`
+          : `${request.workerId} needs your permission`}
+      </h3>
       <p>
-        {request.params.reason ||
-          "Review the requested action before responding."}
+        {request.params.reason || "Read the request below before you answer."}
       </p>
       {request.params.command && <pre>{request.params.command}</pre>}
       <details>
-        <summary>Request context</summary>
+        <summary>Full request</summary>
         <pre>{JSON.stringify(request.params, null, 2)}</pre>
       </details>
       {request.params.questions?.map((q: any) => (
@@ -83,7 +86,7 @@ function RequestCard({
               <option value="">Choose an answer</option>
               {q.options.map((o: any) => (
                 <option key={o.label} value={o.label}>
-                  {o.label} — {o.description}
+                  {o.label}: {o.description}
                 </option>
               ))}
             </select>
@@ -141,32 +144,35 @@ function RequestCard({
     </article>
   );
 }
-/** A figure that counts to its new value instead of jumping. */
-function Count({ value, motion }: { value: number; motion: boolean }) {
-  const [shown, setShown] = useState(motion ? 0 : value);
-  const from = useRef(shown);
-  useEffect(() => {
-    if (!motion) {
-      from.current = value;
-      setShown(value);
-      return;
-    }
-    const start = from.current,
-      began = performance.now();
-    let frame = 0;
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - began) / 650);
-      from.current = Math.round(start + (value - start) * (1 - (1 - t) ** 3));
-      setShown(from.current);
-      if (t < 1) frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [value, motion]);
+/** The chat being followed right now, with a light in its window. */
+function NowWatching({
+  chat,
+  plot,
+  onVisit,
+}: {
+  chat: ObservedChat;
+  plot?: number;
+  onVisit: () => void;
+}) {
+  const busy = chat.connected && working(chat.worker.status);
   return (
-    <strong aria-label={String(value)}>{String(shown).padStart(2, "0")}</strong>
+    <button className="watch-linkbar" onClick={onVisit}>
+      <HouseMark plot={plot ?? 0} lit={busy} />
+      <strong>{chat.name}</strong>
+      <span>
+        {!chat.connected
+          ? "Disconnected"
+          : busy
+            ? sentence(chat.worker.status)
+            : "Watching"}
+      </span>
+    </button>
   );
 }
+const duration = (from: string, to: string) => {
+  const s = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000));
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+};
 function App() {
   const [state, setState] = useState<Snapshot>();
   const [error, setError] = useState("");
@@ -224,10 +230,11 @@ function App() {
   const [follow, setFollow] = useState(false);
   const [target, setTarget] = useState("lead");
   const [applyConfirm, setApplyConfirm] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [panelWidth, setPanelWidth] = useState(() =>
     Math.max(
       350,
-      Math.min(620, Number(localStorage.getItem("city-panel-width")) || 430),
+      Math.min(620, Number(localStorage.getItem("city-panel-width")) || 440),
     ),
   );
   const resize = useRef<{ x: number; width: number } | undefined>(undefined);
@@ -433,6 +440,11 @@ function App() {
       setBusy(false);
     }
   }
+  function showVillage() {
+    setFocus(undefined);
+    setFocusHabitat(undefined);
+    setReset((x) => x + 1);
+  }
   function select(id: string) {
     setSelectedHabitat("");
     setHabitatPreference("");
@@ -478,14 +490,22 @@ function App() {
       }
     }
   }
-  const activeWorkers =
-    tasks
+  // The header counts what it names: one project, or the whole village.
+  const here = <T extends { projectId: string }>(list: T[] = []) =>
+    project ? list.filter((x) => x.projectId === project.id) : list;
+  const shownHouses = here(state?.habitats);
+  const atWork =
+    here(tasks)
       .filter((t) => !terminal(t.status))
       .flatMap((t) => t.workers)
       .filter((w) => w.threadId).length +
-    (state?.observedChats?.filter(
-      (c) => !["idle", "completed", "blocked"].includes(c.worker.status),
-    ).length || 0);
+    here(state?.observedChats).filter(
+      (c) => c.connected && working(c.worker.status),
+    ).length;
+  // Whoever is working now: a running task first, then a watched chat.
+  const crew =
+    tasks.filter((t) => !terminal(t.status) && t.habitatId).at(-1) ||
+    currentObservedChat(state?.observedChats?.filter((c) => c.habitatId));
   async function disconnectBrowser() {
     try {
       await companion.disconnect();
@@ -503,10 +523,9 @@ function App() {
   if (!connection && bootstrapping)
     return (
       <main className="companion-gate">
-        <section className="companion-card">
-          <span className="connect-brand">✦ GALAXI</span>
-          <p role="status">Checking your companion connection…</p>
-        </section>
+        <p className="gate-status" role="status">
+          <Mark size={28} /> Looking for Galaxi on this computer
+        </p>
       </main>
     );
   if (!connection)
@@ -525,139 +544,152 @@ function App() {
     <div className={"app " + (readOnly ? "paired-readonly" : "")}>
       <aside className="sidebar">
         <a className="brand" href="/" aria-label="Galaxi home">
-          <span className="brand-icon">
-            <Icon name="city" size={25} />
-          </span>
-          <span>
-            galaxi
-            <small>YOUR LITTLE CODING VILLAGE</small>
-          </span>
+          <Mark size={26} /> galaxi
         </a>
-        <div className="workspace-label">
-          YOUR WORKSPACE <span>{readOnly ? "PAIRED" : "LOCAL"}</span>
-        </div>
-        <button className="nav-current" onClick={() => setSelected("")}>
-          <Icon name="map" /> Your village{" "}
-          <span className="count">{projects.length}</span>
-        </button>
-        <div className="project-heading">
-          <span>YOUR PROJECTS</span>
-          <button
-            title="Add project"
-            aria-label="Add project"
-            disabled={readOnly}
-            onClick={() => setAdding(true)}
-          >
-            <Icon name="plus" size={17} />
-          </button>
-        </div>
         <div className="search-wrap">
-          <Icon name="search" size={15} />
+          <Icon name="search" size={16} />
           <input
             className="search"
-            aria-label="Search projects"
-            placeholder="Find a project…"
+            aria-label="Search projects and houses"
+            placeholder="Search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-        <nav className="projects">
-          {projects
-            .filter((p) => p.name.toLowerCase().includes(search.toLowerCase()))
-            .map((p) => {
-              const t = tasks.filter((t) => t.projectId === p.id).at(-1);
-              const watched = currentObservedChat(
-                state?.observedChats?.filter((c) => c.projectId === p.id),
-              );
-              return (
+        <nav className="projects" aria-label="Projects and houses">
+          <button
+            className="nav-current"
+            aria-current={!selected || undefined}
+            onClick={() => {
+              setSelected("");
+              showVillage();
+            }}
+          >
+            <Icon name="map" size={16} /> Whole village
+          </button>
+          <div className="project-heading">
+            <span>Projects</span>
+            <button
+              title="Add project"
+              aria-label="Add project"
+              disabled={readOnly}
+              onClick={() => setAdding(true)}
+            >
+              <Icon name="plus" size={16} />
+            </button>
+          </div>
+          {projects.map((p) => {
+            const houses = (state?.habitats || []).filter(
+                (h) => h.projectId === p.id,
+              ),
+              find = search.trim().toLowerCase(),
+              found =
+                !find || p.name.toLowerCase().includes(find)
+                  ? houses
+                  : houses.filter((h) => h.name.toLowerCase().includes(find));
+            if (find && !found.length && !p.name.toLowerCase().includes(find))
+              return null;
+            const t = tasks.filter((t) => t.projectId === p.id).at(-1);
+            const watched = currentObservedChat(
+              state?.observedChats?.filter((c) => c.projectId === p.id),
+            );
+            const note =
+              watched && !watched.connected
+                ? "Disconnected"
+                : t && !terminal(t.status)
+                  ? sentence(t.status)
+                  : !houses.length && watched && working(watched.worker.status)
+                    ? sentence(watched.worker.status)
+                    : "";
+            return (
+              <div className="project-group" key={p.id}>
                 <button
-                  key={p.id}
-                  className={`project-nav ${selected === p.id ? "active" : ""}`}
+                  className="project-nav"
+                  aria-current={
+                    (selected === p.id && !selectedHabitat) || undefined
+                  }
                   onClick={() => select(p.id)}
                 >
-                  <span
-                    className="project-glyph"
-                    style={{
-                      color: ["#f5a28d", "#8dc9e9", "#d5bc79", "#b4a0ed"][
-                        p.plot % 4
-                      ],
-                    }}
-                  >
-                    <Icon name="city" size={19} />
-                  </span>
-                  <span>
-                    <strong>{p.name}</strong>
-                    <small>
-                      {watched
-                        ? watched.connected
-                          ? `Watching · ${watched.worker.status}`
-                          : "Watch disconnected"
-                        : t && !terminal(t.status)
-                          ? t.status
-                          : `Level ${level(p.successes)} · ${p.successes} completed`}
-                    </small>
-                  </span>
-                  <span
-                    className={`status-dot ${watched ? (watched.connected ? "succeeded" : "failed") : t?.status || "idle"}`}
-                  />
+                  <strong>{p.name}</strong>
+                  {note && <small>{note}</small>}
                 </button>
-              );
-            })}
+                {found.map((h) => {
+                  const status = houseStatus(
+                    h,
+                    tasks,
+                    state?.observedChats || [],
+                  );
+                  return (
+                    <button
+                      key={h.id}
+                      className="house-nav"
+                      aria-current={
+                        (selected === p.id && selectedHabitat === h.id) ||
+                        undefined
+                      }
+                      onClick={() => visitHabitat(h.id, p.id)}
+                    >
+                      <HouseMark plot={h.plot} lit={status.lit} />
+                      <span>{h.name}</span>
+                      {status.label && (
+                        <small data-urgent={status.urgent}>
+                          {status.label}
+                        </small>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
           {!projects.length && (
             <p className="nav-empty">
-              A little empty, for now.
-              <br />
-              Connect a repository to break ground.
+              No projects yet. Connect a repository and its chats move in.
             </p>
           )}
         </nav>
-        <button
-          className="add-project"
-          disabled={readOnly}
-          onClick={() => setAdding(true)}
-        >
-          <Icon name="plus" size={15} /> Add project
-        </button>
         <div className="sidebar-bottom">
-          <div className="runtime-state">
+          <p className="runtime-state">
             <span
-              className={`status-dot ${state?.runtime.connected ? "succeeded" : "failed"}`}
+              className="status-dot"
+              data-on={!!state?.runtime.connected}
+              aria-hidden="true"
             />
-            <strong>
-              {state?.runtime.connected
+            {!state?.runtime.connected
+              ? "Codex unavailable"
+              : state.runtime.authenticated
                 ? "Codex connected"
-                : "Codex unavailable"}
-            </strong>
-            <span className="real-label">REAL</span>
-          </div>
-          <p>
-            {state?.runtime.authenticated
-              ? "Using your local Codex session"
-              : "Run codex login, then reconnect."}
+                : "Codex needs you to sign in"}
+            <button
+              title="Reconnect Codex"
+              aria-label="Reconnect runtime"
+              disabled={readOnly}
+              onClick={() => void send("/runtime/reconnect", {})}
+            >
+              <Icon name="refresh" size={16} />
+            </button>
           </p>
-          <button
-            className="text-button"
-            disabled={readOnly}
-            onClick={() => void send("/runtime/reconnect", {})}
-          >
-            <Icon name="refresh" size={12} /> Reconnect runtime
-          </button>
+          {!!state?.runtime.connected && !state.runtime.authenticated && (
+            <p className="nav-empty">
+              Run <code>codex login</code>, then reconnect.
+            </p>
+          )}
           {!readOnly && (
             <button
-              className="text-button"
+              className="side-action"
               onClick={() => setManagingConnections(true)}
             >
-              Browser connections
+              <Icon name="link" size={16} /> Browser connections
             </button>
           )}
           {readOnly && (
-            <button className="text-button" onClick={disconnectBrowser}>
-              Disconnect browser
+            <button className="side-action" onClick={disconnectBrowser}>
+              <Icon name="close" size={16} /> Disconnect browser
             </button>
           )}
           {readOnly && !connected && (
             <button
-              className="text-button"
+              className="side-action"
               onClick={() => {
                 companion.forget();
                 setConnection(undefined);
@@ -668,18 +700,9 @@ function App() {
                 setConnectionEpoch((n) => n + 1);
               }}
             >
-              Pair again
+              <Icon name="refresh" size={16} /> Pair again
             </button>
           )}
-          <div className="user">
-            <span>
-              <Icon name="code" size={17} />
-            </span>
-            <div>
-              Your local workspace
-              <small>On your machine. In your control.</small>
-            </div>
-          </div>
         </div>
       </aside>
       <main>
@@ -690,33 +713,60 @@ function App() {
           />
         )}
         <header className="topbar">
-          <div>
-            <span className="breadcrumb">
-              Workspace <span>/</span>
-            </span>{" "}
-            Your little workspace
-          </div>
-          <div className="top-status">
+          <h1>{project ? project.name : "Village"}</h1>
+          <p className="stats">
+            {!shownHouses.length
+              ? "No houses yet"
+              : count(shownHouses.length, "house") +
+                (atWork
+                  ? `, ${count(atWork, "builder")} at work`
+                  : ", all quiet")}
+          </p>
+          {!!state?.observedChats?.length && (
+            <NowWatching
+              chat={currentObservedChat(state.observedChats)!}
+              plot={
+                state.habitats?.find(
+                  (h) =>
+                    h.id ===
+                    currentObservedChat(state.observedChats)?.habitatId,
+                )?.plot
+              }
+              onVisit={() => {
+                const c = currentObservedChat(state.observedChats)!;
+                const p = projects.find((p) => p.id === c.projectId);
+                select(c.projectId);
+                if (c.habitatId) {
+                  setSelectedHabitat(c.habitatId);
+                  setFocusHabitat(c.habitatId);
+                }
+                if (p) {
+                  setFocus(p.plot);
+                  setReset((x) => x + 1);
+                }
+              }}
+            />
+          )}
+          <p className="top-status">
             <span
-              className={`status-dot ${connected ? "succeeded" : "failed"}`}
+              className="status-dot"
+              data-on={connected}
+              aria-hidden="true"
             />
             {connected ? "Companion connected" : connectionPhase}
-            <span className="connection-permission">
-              {readOnly
-                ? canPrompt
-                  ? "Prompts enabled"
-                  : "Read-only paired browser"
-                : "Local companion"}
-            </span>
-            <span className="top-separator" />{" "}
-            <span>
-              {readOnly
-                ? canPrompt
-                  ? "Runs on your computer"
-                  : "View only"
-                : "Local execution"}
-            </span>
-          </div>
+            {readOnly && (
+              <span>
+                {canPrompt ? "Prompts enabled" : "Read-only paired browser"}
+              </span>
+            )}
+          </p>
+          <button
+            className={projects.length ? "" : "primary"}
+            disabled={readOnly}
+            onClick={() => setAdding(true)}
+          >
+            <Icon name="plus" size={16} /> Connect repository
+          </button>
         </header>
         <div className="mobile-connection-actions">
           {readOnly ? (
@@ -745,72 +795,11 @@ function App() {
             </button>
           )}
         </div>
-        <div className="page-heading">
-          <div className="eyebrow">A LITTLE SPACE TO MAKE SOMETHING GREAT</div>
-          <div className="heading-row">
-            <div>
-              <h1>
-                Watch your ideas grow<span>.</span>
-              </h1>
-              <p>Your projects, a few friendly builders, and room to grow.</p>
-            </div>
-            <button
-              className="primary"
-              disabled={readOnly}
-              onClick={() => setAdding(true)}
-            >
-              <Icon name="plus" size={16} /> Connect repository
-            </button>
-          </div>
-        </div>
-        <section className="stats" aria-label="Workspace statistics">
-          <div>
-            <span className="stat-icon">
-              <Icon name="city" />
-            </span>
-            <span>
-              <Count value={projects.length} motion={motion} />
-              <small>Projects</small>
-            </span>
-          </div>
-          <div>
-            <span className="stat-icon amber">
-              <Icon name="workers" />
-            </span>
-            <span>
-              <Count value={activeWorkers} motion={motion} />
-              <small>Workers on site</small>
-            </span>
-          </div>
-          <div>
-            <span className="stat-icon green">
-              <Icon name="home" />
-            </span>
-            <span>
-              <Count value={state?.habitats?.length || 0} motion={motion} />
-              <small>Buildings</small>
-            </span>
-          </div>
-          <div className="city-note">
-            <span className="stat-icon violet">
-              <Icon name="eye" />
-            </span>
-            <span>
-              <Count
-                value={
-                  state?.observedChats?.filter((c) => c.connected).length || 0
-                }
-                motion={motion}
-              />
-              <small>Chats connected</small>
-            </span>
-          </div>
-        </section>
         {error && (
           <div className="error-banner" role="alert">
             {error}
             <button onClick={() => setError("")} aria-label="Dismiss error">
-              ×
+              <Icon name="close" size={16} />
             </button>
           </div>
         )}
@@ -823,29 +812,8 @@ function App() {
               )
             }
           >
-            ! A worker needs your response. Open project →
-          </button>
-        )}
-        {!!state?.observedChats?.length && (
-          <button
-            className="watch-linkbar"
-            onClick={() => {
-              const c = currentObservedChat(state.observedChats)!;
-              const p = projects.find((p) => p.id === c.projectId);
-              select(c.projectId);
-              if (c.habitatId) {
-                setSelectedHabitat(c.habitatId);
-                setFocusHabitat(c.habitatId);
-              }
-              if (p) {
-                setFocus(p.plot);
-                setReset((x) => x + 1);
-              }
-            }}
-          >
-            ◉ Watching your Codex chat{" "}
-            <span>{currentObservedChat(state.observedChats)!.name}</span>
-            <strong>Visit the work site →</strong>
+            <Icon name="alert" size={16} /> A worker is waiting for your answer
+            <strong>Open it</strong>
           </button>
         )}
         <section className={`city-shell ${project ? "with-panel" : ""}`}>
@@ -879,26 +847,40 @@ function App() {
               ) : (
                 <i />
               )}
-              <div>
+              <div className="view-tools">
+                {!simple && crew && (
+                  <button
+                    className="find-crew"
+                    title="Find whoever is working"
+                    aria-label="Find current crew"
+                    onClick={() =>
+                      visitHabitat(crew.habitatId!, crew.projectId)
+                    }
+                  >
+                    <Icon name="target" size={16} /> <span>Find crew</span>
+                  </button>
+                )}
                 <button
-                  title="Reset city camera"
+                  title="Show the whole village"
                   aria-label="Reset city camera"
-                  onClick={() => {
-                    setFocus(undefined);
-                    setFocusHabitat(undefined);
-                    setReset((x) => x + 1);
-                  }}
+                  onClick={showVillage}
                 >
-                  <Icon name="home" size={14} /> <span>Reset view</span>
+                  <Icon name="home" size={16} /> <span>Reset view</span>
                 </button>
                 <button
-                  aria-pressed={simple}
+                  title={
+                    simple
+                      ? "Show the 3D village"
+                      : "Show houses as a plain list"
+                  }
+                  aria-label={simple ? "3D view" : "Simple view"}
                   onClick={() => {
                     setSimple(!simple);
                     localStorage.setItem("city-simple", String(!simple));
                   }}
                 >
-                  {simple ? "3D view" : "Simple view"}
+                  <Icon name={simple ? "world" : "list"} size={16} />{" "}
+                  <span>{simple ? "3D view" : "Simple view"}</span>
                 </button>
               </div>
             </div>
@@ -928,11 +910,14 @@ function App() {
             {!projects.length && (
               <div className="city-welcome">
                 <div>
-                  <strong>Your next project lives here.</strong>
-                  <span>Connect a repository to break ground.</span>
+                  <strong>The first house goes here</strong>
+                  <span>
+                    Connect a Git repository. Each of its Codex chats gets a
+                    house.
+                  </span>
                 </div>
                 <button className="primary" onClick={() => setAdding(true)}>
-                  ＋ Add project
+                  Choose a repository
                 </button>
               </div>
             )}
@@ -948,14 +933,14 @@ function App() {
                     aria-pressed={pan}
                     onClick={() => setPan(true)}
                   >
-                    <Icon name="move" size={14} /> Move
+                    <Icon name="move" size={16} /> <span>Move</span>
                   </button>
                   <button
                     aria-label="Orbit camera with drag"
                     aria-pressed={!pan}
                     onClick={() => setPan(false)}
                   >
-                    <Icon name="orbit" size={14} /> Orbit
+                    <Icon name="orbit" size={16} /> <span>Orbit</span>
                   </button>
                 </div>
                 <div>
@@ -971,7 +956,8 @@ function App() {
                   >
                     <Icon name="turnRight" size={16} />
                   </button>
-                  <span />
+                </div>
+                <div>
                   <button aria-label="Zoom in" onClick={() => moveCamera("in")}>
                     <Icon name="plus" size={16} />
                   </button>
@@ -991,10 +977,14 @@ function App() {
               </div>
             )}
             <div className="world-bottom">
-              <span>
-                {pan ? "Drag to move" : "Drag to orbit"} <i /> WASD / arrows{" "}
-                <i /> Scroll to zoom
-              </span>
+              {!simple && (
+                <span className="keys">
+                  {pan ? "Drag to move" : "Drag to orbit"}, or use <kbd>W</kbd>
+                  <kbd>A</kbd>
+                  <kbd>S</kbd>
+                  <kbd>D</kbd>
+                </span>
+              )}
               <label>
                 <input
                   type="checkbox"
@@ -1070,73 +1060,65 @@ function App() {
                 <span />
               </div>
               <div className="panel-header">
-                <div className="eyebrow">
-                  PROJECT DISTRICT <span>LEVEL {level(project.successes)}</span>
-                </div>
+                {selectedHouse && (
+                  <HouseMark
+                    plot={selectedHouse.plot}
+                    lit={houseStatus(selectedHouse, tasks, projectChats).lit}
+                    size={36}
+                  />
+                )}
                 <div className="panel-title">
-                  <h2>{project.name}</h2>
-                  <button
-                    aria-label="Close project"
-                    onClick={() => setSelected("")}
-                  >
-                    ×
-                  </button>
+                  <h2>{selectedHouse?.name || project.name}</h2>
+                  <p title={project.path}>
+                    {selectedHouse
+                      ? `${project.name}, ${count(habitatPromptCount(selectedHouse), "prompt")}`
+                      : `Level ${level(project.successes)}, ${count(projectHabitats.length, "house")} in ${project.path}`}
+                  </p>
                 </div>
-                <p title={project.path}>{project.path}</p>
-                <div className="button-row">
+                <div className="panel-actions">
                   <button
+                    title="Watch another Codex chat"
+                    aria-label="Watch Codex chat"
                     disabled={readOnly}
                     onClick={() => setWatchPicker(true)}
                   >
-                    ◉ Watch Codex chat
+                    <Icon name="eye" size={16} />
                   </button>
                   <button
+                    title="Show the whole project"
+                    aria-label="Focus district"
                     onClick={() => {
                       setFocus(project.plot);
                       setFocusHabitat(undefined);
                       setReset((x) => x + 1);
                     }}
                   >
-                    ◎ Focus district
+                    <Icon name="target" size={16} />
                   </button>
                   <button
+                    title="Copy the workspace path"
+                    aria-label="Copy workspace"
                     onClick={() =>
                       void navigator.clipboard
                         .writeText(task?.workspace || project.path)
+                        .then(() => {
+                          setCopied(true);
+                          setTimeout(() => setCopied(false), 1600);
+                        })
                         .catch(() => setError("Clipboard unavailable"))
                     }
                   >
-                    Copy workspace
+                    <Icon name={copied ? "check" : "copy"} size={16} />
+                  </button>
+                  <button
+                    title="Close"
+                    aria-label="Close project"
+                    onClick={() => setSelected("")}
+                  >
+                    <Icon name="close" size={16} />
                   </button>
                 </div>
               </div>
-              <button
-                className="habitats-overview"
-                onClick={() => setTab("Habitats")}
-              >
-                <span>⌂ {projectHabitats.length} houses</span>
-                <small>
-                  {projectHabitats.reduce((n, h) => n + h.members.length, 0)}{" "}
-                  assignments · Manage sites →
-                </small>
-              </button>
-              {observed && (
-                <div className="watch-mode">
-                  <button
-                    aria-pressed={watching}
-                    onClick={() => setCityExecution(false)}
-                  >
-                    Watch Codex
-                  </button>
-                  <button
-                    aria-pressed={!watching}
-                    disabled={!canPrompt}
-                    onClick={() => setCityExecution(true)}
-                  >
-                    Separate Galaxi task
-                  </button>
-                </div>
-              )}
               <div className="tabs" role="tablist">
                 {[
                   "Habitats",
@@ -1152,12 +1134,12 @@ function App() {
                     key={t}
                     onClick={() => setTab(t)}
                   >
-                    {t}
+                    {t === "Habitats" ? "Houses" : t}
                     {t === "Checks" &&
-                    !watching &&
-                    task?.checks.some((c) => c.status === "failed")
-                      ? " !"
-                      : ""}
+                      !watching &&
+                      task?.checks.some((c) => c.status === "failed") && (
+                        <span className="tab-alert" title="A check failed" />
+                      )}
                   </button>
                 ))}
               </div>
@@ -1189,6 +1171,7 @@ function App() {
                     chat={observed}
                     tab={tab}
                     load={api}
+                    named={!selectedHouse}
                     onTabChange={setTab}
                     onRefresh={refresh}
                   />
@@ -1197,8 +1180,7 @@ function App() {
                   <div className="panel-empty">
                     <h3>This house’s chat is not connected</h3>
                     <p>
-                      Resume watching this chat to see its messages, activity,
-                      changes and checks.
+                      Watch it again to see its messages, changes and checks.
                     </p>
                     <button
                       className="primary"
@@ -1220,14 +1202,11 @@ function App() {
                   ))}
                 {task && !watching && tab !== "Habitats" && (
                   <div className="task-summary">
-                    <Badge status={task.status} />
-                    <span>
-                      {new Date(task.createdAt).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </span>
                     <p>{task.prompt}</p>
+                    <small>
+                      <Badge status={task.status} />, started{" "}
+                      {when(task.createdAt)}
+                    </small>
                     {task.error && (
                       <div className="task-error">{task.error}</div>
                     )}
@@ -1237,25 +1216,26 @@ function App() {
                   <>
                     {!task && (
                       <div className="panel-empty">
-                        <span>↗</span>
-                        <h3>What are we building?</h3>
+                        <h3>Give the builders a task</h3>
                         <p>
-                          Describe a coding task. A lead will plan the work,
-                          delegate when useful, and verify the result in an
-                          isolated workspace.
+                          A lead plans the work and hands parts to up to two
+                          workers. They build in a separate copy, and nothing
+                          reaches your code until you apply it.
                         </p>
-                        <div className="check-preview">
-                          <strong>Required checks</strong>
-                          {project.checks.map((c) => (
-                            <code key={c}>{c}</code>
-                          ))}
-                        </div>
+                        {!!project.checks.length && (
+                          <p className="check-preview">
+                            These must pass first:{" "}
+                            {project.checks.map((c) => (
+                              <code key={c}>{c}</code>
+                            ))}
+                          </p>
+                        )}
                       </div>
                     )}
                     {task?.plan && (
                       <details className="plan" open>
-                        <summary>Lead’s plan</summary>
-                        <p>{task.plan}</p>
+                        <summary>The lead’s plan</summary>
+                        <Prose text={task.plan} />
                         {task.workers
                           .filter((w) => w.role !== "Lead")
                           .map((w) => (
@@ -1264,14 +1244,14 @@ function App() {
                               key={w.id}
                               onClick={() => setWorker(w)}
                             >
-                              <strong>
-                                {w.id} <Badge status={w.status} />
-                              </strong>
+                              <strong>{w.id}</strong>
+                              <Badge status={w.status} />
                               <span>{w.description}</span>
-                              <small>
-                                Depends on:{" "}
-                                {w.dependencies.join(", ") || "none"}
-                              </small>
+                              {!!w.dependencies.length && (
+                                <small>
+                                  Waits for {w.dependencies.join(", ")}
+                                </small>
+                              )}
                             </button>
                           ))}
                       </details>
@@ -1280,11 +1260,8 @@ function App() {
                       .filter((m, i) => m.role !== "user" || i > 0)
                       .map((m, i) => (
                         <article className="message" key={i}>
-                          <strong>
-                            <span className="agent-avatar">⌘</span> {m.role}
-                            <small>{m.workerId}</small>
-                          </strong>
-                          <p>{m.text}</p>
+                          <small>{m.workerId || m.role}</small>
+                          <Prose text={m.text} />
                         </article>
                       ))}
                   </>
@@ -1294,16 +1271,13 @@ function App() {
                     {events.length ? (
                       events.map((e) => (
                         <article key={e.id}>
-                          <span className="event-dot" />
+                          <time dateTime={e.at}>{when(e.at)}</time>
                           <div>
-                            <small>
-                              {new Date(e.at).toLocaleTimeString()} ·{" "}
-                              {e.workerId || "controller"}
-                            </small>
                             <p>{e.message}</p>
+                            <small>{e.workerId || "Galaxi"}</small>
                             {e.details !== undefined && (
                               <details>
-                                <summary>Execution details</summary>
+                                <summary>Details</summary>
                                 <pre>{JSON.stringify(e.details, null, 2)}</pre>
                               </details>
                             )}
@@ -1312,7 +1286,7 @@ function App() {
                       ))
                     ) : (
                       <p className="muted">
-                        Actual execution events will appear here.
+                        Each step of the task is listed here as it happens.
                       </p>
                     )}
                   </div>
@@ -1324,50 +1298,59 @@ function App() {
                         <div className="result-status">
                           <strong>
                             {task.applied
-                              ? "✓ Applied to original checkout"
-                              : "Isolated result · not applied"}
+                              ? "Applied to your code"
+                              : "Kept apart from your code"}
                           </strong>
                           <code>{task.workspace}</code>
                         </div>
-                        {task.files.map((f) => (
-                          <div className="file" key={f}>
-                            {f}
-                          </div>
-                        ))}
-                        <pre className="diff">
-                          {task.diff ||
-                            "No recorded diff yet. Changes are captured after integration or when execution stops."}
-                        </pre>
+                        {!!task.files.length && (
+                          <ul className="files">
+                            {task.files.map((f) => (
+                              <li key={f}>{f}</li>
+                            ))}
+                          </ul>
+                        )}
+                        {task.diff ? (
+                          <Patch text={task.diff} />
+                        ) : (
+                          <p className="muted">
+                            No changes recorded yet. They appear when the work
+                            is combined or stopped.
+                          </p>
+                        )}
                         {!readOnly &&
                           task.status === "succeeded" &&
                           !task.applied &&
                           (applyConfirm ? (
                             <div className="request">
                               <p>
-                                Fast-forward the clean original checkout to this
-                                task’s verified result? This changes the
-                                original branch.
+                                Add this result to your original branch? Galaxi
+                                stops if the branch has moved or has uncommitted
+                                changes.
                               </p>
-                              <button
-                                className="primary"
-                                onClick={() =>
-                                  void send(`/tasks/${task.id}/apply`, {}).then(
-                                    () => setApplyConfirm(false),
-                                  )
-                                }
-                              >
-                                Confirm apply result
-                              </button>
-                              <button onClick={() => setApplyConfirm(false)}>
-                                Keep isolated
-                              </button>
+                              <div className="button-row">
+                                <button
+                                  className="primary"
+                                  onClick={() =>
+                                    void send(
+                                      `/tasks/${task.id}/apply`,
+                                      {},
+                                    ).then(() => setApplyConfirm(false))
+                                  }
+                                >
+                                  Apply to my branch
+                                </button>
+                                <button onClick={() => setApplyConfirm(false)}>
+                                  Not now
+                                </button>
+                              </div>
                             </div>
                           ) : (
                             <button
                               className="primary"
                               onClick={() => setApplyConfirm(true)}
                             >
-                              Apply verified result…
+                              Apply verified result
                             </button>
                           ))}
                       </>
@@ -1389,27 +1372,19 @@ function App() {
                       }))
                     ).map((c, i) => (
                       <article className="check" key={i}>
-                        <Badge status={c.status} />
                         <code>{c.command}</code>
-                        <small>{c.cwd}</small>
+                        <Badge status={c.status} />
                         {"output" in c && (
                           <details>
-                            <summary>
-                              Output · exit {c.exitCode} ·{" "}
-                              {c.startedAt &&
-                                new Date(c.startedAt).toLocaleTimeString()}{" "}
-                              →{" "}
-                              {c.endedAt &&
-                                new Date(c.endedAt).toLocaleTimeString()}
-                            </summary>
+                            <summary>Output, exit {c.exitCode}</summary>
                             <pre>{c.output || "No output"}</pre>
                           </details>
                         )}
                       </article>
                     ))}
                     <p className="muted">
-                      Every required check must pass against the combined
-                      result. Failed checks never award a building upgrade.
+                      Every check must pass on the combined result before you
+                      can apply it.
                     </p>
                   </>
                 )}
@@ -1425,57 +1400,52 @@ function App() {
                             setTab("Chat");
                           }}
                         >
-                          <Badge status={t.status} />
                           <strong>{t.prompt}</strong>
                           <small>
-                            {new Date(t.createdAt).toLocaleString()} ·{" "}
+                            {when(t.createdAt)}, {t.status}
                             {t.endedAt
-                              ? `${Math.round((Date.parse(t.endedAt) - Date.parse(t.createdAt)) / 1000)}s`
-                              : "in progress"}
-                          </small>
-                          <small>
-                            {t.workers.length} workers ·{" "}
-                            {t.awarded ? "Upgrade awarded" : "No upgrade"} ·{" "}
-                            {t.applied ? "Applied" : "Retained result"}
+                              ? ` after ${duration(t.createdAt, t.endedAt)}`
+                              : ""}
+                            {t.applied ? ", applied" : ""}
                           </small>
                         </button>
                       ))
                     ) : (
-                      <p className="muted">
-                        Your project’s story starts with its first task.
-                      </p>
+                      <p className="muted">No tasks yet.</p>
                     )}
                   </>
                 )}
               </div>
               {!canPrompt ? (
                 <div className="watch-footer">
-                  <strong>Read-only connection</strong>
                   <p>
-                    Keep working in Codex. Changes appear here automatically.
+                    This browser can only look. Access ends at{" "}
+                    {when(new Date(connection.expiresAt).toISOString())}.
                   </p>
-                  <small>
-                    Expires{" "}
-                    {new Date(connection.expiresAt).toLocaleTimeString()}
-                  </small>
                 </div>
               ) : watching ? (
                 <div className="watch-footer">
-                  <strong>Keep prompting in Codex.</strong>
-                  <p>
-                    This city watches that chat; it does not queue another
-                    coding task.
-                  </p>
-                  {observed && (
-                    <button
-                      className="text-button"
-                      onClick={() =>
-                        void send(`/watch/${observed.threadId}/stop`, {})
-                      }
-                    >
-                      Stop watching
-                    </button>
-                  )}
+                  <p>Keep prompting in Codex. This house follows along.</p>
+                  <div className="button-row">
+                    {observed && (
+                      <button
+                        disabled={!canPrompt}
+                        onClick={() => setCityExecution(true)}
+                      >
+                        Separate Galaxi task
+                      </button>
+                    )}
+                    {observed && (
+                      <button
+                        className="text-button"
+                        onClick={() =>
+                          void send(`/watch/${observed.threadId}/stop`, {})
+                        }
+                      >
+                        Stop watching
+                      </button>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <form className="composer" onSubmit={submit}>
@@ -1519,41 +1489,46 @@ function App() {
                     aria-label="Coding task"
                     placeholder={
                       follow && active
-                        ? "Send guidance to an active worker…"
-                        : "Describe what you’d like to build…"
+                        ? "What should this worker know?"
+                        : "What should the builders make?"
                     }
                     value={prompt}
                     onChange={(e) => setPrompt(e.target.value)}
                     disabled={busy}
                   />
-                  <label className="habitat-target">
-                    Work site
-                    <select
-                      aria-label="Task habitat"
-                      value={habitatPreference}
-                      onChange={(e) => setHabitatPreference(e.target.value)}
-                    >
-                      <option value="">
-                        Auto · match related work or create a house
-                      </option>
-                      {projectHabitats.map((h) => (
-                        <option key={h.id} value={h.id}>
-                          {h.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <div className="composer-bottom">
-                    <label>
-                      <select
-                        aria-label="Worker concurrency"
-                        value={concurrency}
-                        onChange={(e) => setConcurrency(Number(e.target.value))}
-                      >
-                        <option value={2}>2 workers + lead</option>
-                        <option value={1}>1 worker + lead</option>
-                      </select>
-                    </label>
+                  {!active && (
+                    <div className="composer-options">
+                      <label>
+                        House
+                        <select
+                          aria-label="Task habitat"
+                          value={habitatPreference}
+                          onChange={(e) => setHabitatPreference(e.target.value)}
+                        >
+                          <option value="">Choose for me</option>
+                          {projectHabitats.map((h) => (
+                            <option key={h.id} value={h.id}>
+                              {h.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Crew
+                        <select
+                          aria-label="Worker concurrency"
+                          value={concurrency}
+                          onChange={(e) =>
+                            setConcurrency(Number(e.target.value))
+                          }
+                        >
+                          <option value={2}>Lead and 2 workers</option>
+                          <option value={1}>Lead and 1 worker</option>
+                        </select>
+                      </label>
+                    </div>
+                  )}
+                  <div className="button-row">
                     <button
                       className="primary"
                       disabled={
@@ -1563,8 +1538,17 @@ function App() {
                         !state?.runtime.authenticated
                       }
                     >
-                      {follow && active ? "Send follow-up" : "Start task"} ↗
+                      {follow && active ? "Send to worker" : "Start task"}
                     </button>
+                    {observed && (
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => setCityExecution(false)}
+                      >
+                        Watch Codex
+                      </button>
+                    )}
                   </div>
                   {task &&
                     ["failed", "interrupted", "cancelled"].includes(
@@ -1583,7 +1567,7 @@ function App() {
                           })
                         }
                       >
-                        ↻ Retry as a new attempt
+                        Try this task again
                       </button>
                     )}
                 </form>
@@ -1591,12 +1575,6 @@ function App() {
             </aside>
           )}
         </section>
-        <footer className="page-footer">
-          <span>
-            <span className="status-dot succeeded" /> Your city is saved locally
-          </span>
-          <span>Built with intention. Powered by Codex.</span>
-        </footer>
       </main>
       {managingConnections && !readOnly && (
         <BrowserConnections
@@ -1626,13 +1604,12 @@ function App() {
               aria-label="Close"
               onClick={() => setAdding(false)}
             >
-              ×
+              <Icon name="close" size={16} />
             </button>
-            <div className="eyebrow">BREAK NEW GROUND</div>
-            <h2 id="add-title">A place for your project.</h2>
+            <h2 id="add-title">Connect a repository</h2>
             <p>
-              Connect an existing local Git repository. Tasks run in isolated
-              worktrees and leave your checkout intact.
+              Choose a Git repository on this computer. Tasks work in a separate
+              copy, so your own checkout stays as it is.
             </p>
             <form
               onSubmit={async (e) => {
@@ -1654,8 +1631,10 @@ function App() {
               }}
             >
               <label>
-                Project name <span>optional</span>
-                <input name="name" placeholder="My next great idea" autoFocus />
+                <span>
+                  Project name <small>optional</small>
+                </span>
+                <input name="name" placeholder="Willow Studio" autoFocus />
               </label>
               {window.galaxiDesktop && (
                 <button
@@ -1671,30 +1650,32 @@ function App() {
                     }
                   }}
                 >
-                  Choose project folder…
+                  Choose folder
                 </button>
               )}
               <label>
-                Absolute repository path
+                Folder path
                 <input
                   name="path"
                   required
-                  placeholder="D:\Projects\my-project"
+                  placeholder="D:\Projects\willow-studio"
                 />
               </label>
               <label>
-                Required verification commands <span>one per line</span>
+                <span>
+                  Checks to run <small>one command per line</small>
+                </span>
                 <textarea
                   name="checks"
                   placeholder={
-                    "Auto-detect npm scripts, or enter commands\ne.g. npm test\nnpm run build"
+                    "Leave empty to use your npm test, lint and build scripts"
                   }
                 />
               </label>
               <p className="form-note">
-                Commands run locally with your account’s permissions. Enter
-                commands you trust. Repositories without detectable checks need
-                an explicit verification command.
+                Checks run on this computer with your permissions, so only add
+                commands you trust. A repository without npm scripts needs at
+                least one.
               </p>
               {error && (
                 <p className="task-error" role="alert">
@@ -1702,7 +1683,7 @@ function App() {
                 </p>
               )}
               <button className="primary" disabled={busy}>
-                {busy ? "Connecting…" : "Connect repository →"}
+                {busy ? "Connecting" : "Connect repository"}
               </button>
             </form>
           </section>
@@ -1722,20 +1703,24 @@ function App() {
               onClick={() => setWorker(undefined)}
               aria-label="Close"
             >
-              ×
+              <Icon name="close" size={16} />
             </button>
-            <div className="eyebrow">EXECUTION ROLE</div>
-            <h2>
-              {worker.role} · {worker.id}
-            </h2>
-            <Badge status={worker.status} />
+            <h2>{worker.role === worker.id ? worker.role : worker.id}</h2>
             <p>{worker.description}</p>
-            <strong>Latest activity</strong>
-            <p>{worker.latest}</p>
-            <strong>Expected output</strong>
-            <p>{worker.expectedOutput}</p>
-            <strong>Workspace</strong>
-            <code>{worker.workspace}</code>
+            <dl>
+              <dt>Status</dt>
+              <dd>
+                <Badge status={worker.status} />
+              </dd>
+              <dt>Doing now</dt>
+              <dd>{worker.latest}</dd>
+              <dt>Should produce</dt>
+              <dd>{worker.expectedOutput}</dd>
+              <dt>Working in</dt>
+              <dd>
+                <code>{worker.workspace}</code>
+              </dd>
+            </dl>
             <details>
               <summary>Session details</summary>
               <pre>{JSON.stringify(worker, null, 2)}</pre>
@@ -1749,5 +1734,3 @@ function App() {
 createRoot(document.getElementById("root")!).render(
   window.location.pathname === "/connect" ? <ApproveBrowser /> : <App />,
 );
-import "./food-weather.css";
-import "./scene.css";

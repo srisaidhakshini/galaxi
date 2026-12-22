@@ -1,10 +1,8 @@
-import {
-  habitatPromptCount,
-  domeScale,
-  DOME_MAX_PROMPTS,
-} from "../shared/habitatGrowth";
-import { useEffect, useState } from "react";
+import { DOME_MAX_PROMPTS, habitatPromptCount } from "../shared/habitatGrowth";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Habitat, Task, ObservedChat } from "../shared/domain";
+import { HouseMark, Street } from "./House";
+import { count, houseStatus } from "./houses";
 export function HabitatsPanel({
   readOnly = false,
   projectId,
@@ -30,18 +28,47 @@ export function HabitatsPanel({
     [rename, setRename] = useState("");
   const active = habitats.find((h) => h.id === selected);
   useEffect(() => setRename(active?.name || ""), [active?.id, active?.name]);
+  const view = useRef<HTMLDivElement>(null);
+  // Start at the street, wherever the last tab was scrolled to.
+  useLayoutEffect(() => {
+    view.current?.closest(".panel-content")?.scrollTo(0, 0);
+  }, []);
   return (
-    <div className="habitats-panel">
-      <div className="habitats-intro">
-        <div className="eyebrow">YOUR PROJECT VILLAGE</div>
-        <h3>
-          {habitats.length} house{habitats.length === 1 ? "" : "s"} ·{" "}
-          {habitats.reduce((n, h) => n + h.members.length, 0)} assignments
-        </h3>
-        <p>
-          Each Codex chat has one house. New prompts in that chat continue work
-          on the same building.
-        </p>
+    <div className="habitats-panel" ref={view}>
+      {!!habitats.length && (
+        <Street
+          habitats={habitats}
+          tasks={tasks}
+          chats={chats}
+          selected={selected}
+          onSelect={onSelect}
+        />
+      )}
+      <p className="muted street-note">
+        One house per chat. It grows with every prompt, up to {DOME_MAX_PROMPTS}
+        .
+      </p>
+      <div className="habitat-list">
+        {habitats.map((h) => {
+          const status = houseStatus(h, tasks, chats);
+          return (
+            <button
+              className="habitat-card"
+              aria-current={selected === h.id || undefined}
+              key={h.id}
+              onClick={() => onSelect(h.id)}
+            >
+              <HouseMark plot={h.plot} lit={status.lit} />
+              <strong>{h.name}</strong>
+              {status.label && (
+                <small data-urgent={status.urgent}>{status.label}</small>
+              )}
+              <small className="prompts">
+                {count(habitatPromptCount(h), "prompt")}
+              </small>
+            </button>
+          );
+        })}
       </div>
       {!readOnly && (
         <form
@@ -57,74 +84,22 @@ export function HabitatsPanel({
         >
           <input
             aria-label="New habitat name"
-            placeholder="Reserve a site for your next prompt…"
+            placeholder="Name a house for your next task"
             value={name}
             maxLength={60}
             onChange={(e) => setName(e.target.value)}
           />
-          <button className="primary" disabled={!name.trim()}>
-            ＋ Reserve site
-          </button>
+          <button disabled={!name.trim()}>Add house</button>
         </form>
       )}
-      <div className="habitat-list">
-        {habitats.map((h) => {
-          const running =
-            tasks.some(
-              (t) =>
-                t.habitatId === h.id &&
-                !["succeeded", "failed", "cancelled", "interrupted"].includes(
-                  t.status,
-                ),
-            ) ||
-            chats.some(
-              (c) =>
-                c.habitatId === h.id &&
-                [
-                  "editing",
-                  "checking",
-                  "running commands",
-                  "inspecting",
-                ].includes(c.worker.status),
-            );
-          return (
-            <button
-              className={`habitat-card ${selected === h.id ? "selected" : ""}`}
-              key={h.id}
-              onClick={() => onSelect(h.id)}
-            >
-              <span className="habitat-card-icon">⌂</span>
-              <span>
-                <strong>{h.name}</strong>
-                <small>
-                  {h.members.length} assignment
-                  {h.members.length === 1 ? "" : "s"} ·{" "}
-                  {running ? "Recent work" : "Recorded site"}
-                </small>
-              </span>
-              <span className="habitat-visit">View ↗</span>
-            </button>
-          );
-        })}
-      </div>
       {!habitats.length && (
         <p className="muted">
-          A site appears after a new prompt. Completed buildings stay in your
-          village.
+          No houses yet. The first one appears with your next prompt.
         </p>
       )}
       {active && (
         <section className="habitat-inspector">
-          <div className="eyebrow">SELECTED HOUSE</div>
-          <p className="muted">
-            {habitatPromptCount(active)} recorded prompts ·{" "}
-            {Math.round(domeScale(habitatPromptCount(active)) * 100)}% house
-            size · Growth caps at {DOME_MAX_PROMPTS} prompts.
-          </p>
-          <p className="muted">
-            A tiled cottage with shutters, planted window boxes and stone steps.
-            Its size grows with this chat’s recorded prompts.
-          </p>
+          <h3>Name and prompts</h3>
           {!readOnly && (
             <form
               className="rename-habitat"
@@ -144,10 +119,6 @@ export function HabitatsPanel({
               </button>
             </form>
           )}
-          <p className="muted">
-            Choose where each assignment belongs. Related work can share a
-            habitat, and these choices persist across restarts.
-          </p>
           {active.members.map((m) => {
             const task = tasks.find((t) => t.id === m.id),
               chat = chats.find(
@@ -155,22 +126,24 @@ export function HabitatsPanel({
               );
             return (
               <article className="habitat-member" key={`${m.kind}-${m.id}`}>
-                <small>
-                  {m.kind === "task" ? "Galaxi task" : "Codex chat turn"} ·{" "}
-                  {task?.status || chat?.worker.status || "Recorded"}
-                </small>
                 <p>{m.prompt}</p>
+                <small>
+                  {m.kind === "task" ? "Galaxi task" : "Codex chat"}
+                  {task || chat
+                    ? `, ${(task?.status || chat!.worker.status).toLowerCase()}`
+                    : ""}
+                </small>
                 {task && onOpenTask && (
                   <button
                     className="text-button"
                     onClick={() => onOpenTask(task.id)}
                   >
-                    View execution, changes and checks →
+                    Open this task
                   </button>
                 )}
                 {m.kind === "task" && !readOnly && (
                   <label>
-                    Habitat
+                    House
                     <select
                       aria-label={`Habitat for ${m.prompt.slice(0, 50)}`}
                       value={active.id}

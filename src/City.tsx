@@ -10,6 +10,8 @@ import React, {
 } from "react";
 import { ChatHouse } from "./VillageCraft";
 import { Icon } from "./Icon";
+import { HouseMark } from "./House";
+import { count, doorColour, houseStatus, wallColour } from "./houses";
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, Html, PerformanceMonitor } from "@react-three/drei";
@@ -62,14 +64,6 @@ function Label(props: React.ComponentProps<typeof Html>) {
   const portal = useContext(LabelPortal);
   return <Html {...props} portal={portal} zIndexRange={[10, 0]} />;
 }
-const palette = [
-  "#f07869",
-  "#55b7d2",
-  "#f3b744",
-  "#9b86e5",
-  "#e780b7",
-  "#579adb",
-];
 export const plotPosition = districtPosition;
 /** Rises from 0 to 1 with one soft overshoot. */
 export const spring = (t: number) =>
@@ -670,13 +664,20 @@ export function Person({
             title={`${worker.id}: ${worker.status} — ${worker.latest}`}
             onClick={onClick}
           >
-            {waiting
-              ? "!"
-              : ended
-                ? "✓"
-                : worker.status === "editing"
-                  ? "⚒"
-                  : "↗"}
+            {waiting ? (
+              "!"
+            ) : (
+              <Icon
+                name={
+                  ended
+                    ? "check"
+                    : worker.status === "editing"
+                      ? "hammer"
+                      : "terminal"
+                }
+                size={13}
+              />
+            )}
             <span className="worker-caption">
               {worker.id} · {worker.status}
             </span>
@@ -852,10 +853,8 @@ function HabitatHouse({
         >
           <ChatHouse
             position={[0, 0, 0]}
-            color={
-              ["#f6e6c8", "#f3ead6", "#f2d3b8", "#e6ead2"][habitat.plot % 4]
-            }
-            accent={shutterColours[habitat.plot % shutterColours.length]}
+            color={wallColour(habitat.plot)}
+            accent={doorColour(habitat.plot)}
             variant={habitat.plot}
             smoke={busy || habitat.plot % 3 === 1}
             open={selected || hovered}
@@ -904,6 +903,7 @@ function HabitatHouse({
               onClick={onSelect}
               title={habitat.members.map((m) => m.prompt).join(" · ")}
             >
+              <i style={{ background: doorColour(habitat.plot) }} />
               <strong>{habitat.name}</strong>
             </button>
           </Label>
@@ -962,15 +962,6 @@ function HabitatHouse({
     </group>
   );
 }
-
-const shutterColours = [
-  "#3f7f7c",
-  "#b5553f",
-  "#4d6fa3",
-  "#7d679c",
-  "#a8752f",
-  "#4f7d55",
-];
 
 function ProjectDistrict({
   site,
@@ -1382,8 +1373,8 @@ export class Boundary extends Component<
     if (this.state.failed && this.props.quiet) return null;
     return this.state.failed ? (
       <div className="scene-fallback">
-        The 3D view is unavailable. Your projects and execution console are
-        still accessible.
+        This computer can’t draw the 3D village. Everything else still works,
+        and Simple view lists your houses.
       </div>
     ) : (
       this.props.children
@@ -1458,15 +1449,14 @@ export default function City({
         projects.map((p) => (
           <section key={p.id} className="simple-district">
             <button className="simple-building" onClick={() => onSelect(p.id)}>
-              <span style={{ color: palette[p.plot % palette.length] }}>⌂</span>
               <strong>{p.name}</strong>
               <small>
-                {
+                {count(
                   habitats.filter(
                     (h) => h.projectId === p.id && hasVillageSite(h),
-                  ).length
-                }{" "}
-                habitats · {p.successes} verified tasks
+                  ).length,
+                  "house",
+                )}
               </small>
             </button>
             <div className="simple-habitats">
@@ -1478,41 +1468,29 @@ export default function City({
                     className="simple-habitat"
                     onClick={() => onSelectHabitat(h.id, p.id)}
                   >
-                    <strong>⌂ {h.name}</strong>
-                    <small>{h.members.length} assignments</small>
+                    <HouseMark
+                      plot={h.plot}
+                      lit={houseStatus(h, tasks, observedChats).lit}
+                      size={28}
+                    />
+                    <strong>{h.name}</strong>
+                    <small>
+                      {houseStatus(h, tasks, observedChats).label ||
+                        count(h.members.length, "prompt")}
+                    </small>
                   </button>
                 ))}
             </div>
           </section>
         ))
       ) : (
-        <div className="simple-empty">Your first project starts here.</div>
+        <div className="simple-empty">No projects yet</div>
       )}
     </div>
   );
   return (
     <>
       {simple && simpleView}
-      {!simple &&
-        (observedChats.some((c) => c.habitatId) ||
-          tasks.some((t) => !terminal(t.status) && t.habitatId)) && (
-          <button
-            className="find-crew"
-            onClick={() => {
-              const t = tasks
-                  .filter((t) => !terminal(t.status) && t.habitatId)
-                  .at(-1),
-                c = currentObservedChat(
-                  observedChats.filter((c) => c.habitatId),
-                );
-              const id = t?.habitatId || c?.habitatId,
-                project = t?.projectId || c?.projectId;
-              if (id && project) onSelectHabitat(id, project);
-            }}
-          >
-            <Icon name="target" size={15} /> Find current crew
-          </button>
-        )}
       <VillageExtent.Provider value={maxPlot}>
         <LabelPortal.Provider value={labels}>
           <div

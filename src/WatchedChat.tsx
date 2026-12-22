@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { observedItems } from "../shared/observedViews";
 import type { ObservedChat, Project } from "../shared/domain";
+import { Icon } from "./Icon";
+import { Patch, patchSize, Prose } from "./Recorded";
+import { when } from "./houses";
 export function WatchDialog({
   project,
   load,
@@ -32,37 +35,39 @@ export function WatchDialog({
         onClick={(e) => e.stopPropagation()}
       >
         <button className="modal-close" onClick={onClose} aria-label="Close">
-          ×
+          <Icon name="close" size={16} />
         </button>
-        <div className="eyebrow">YOUR CODEX WORK, IN THE CITY</div>
         <h2>Watch a Codex chat</h2>
         <p>
-          Keep prompting in Codex. The city reads recorded activity and
-          illustrates the work without launching extra agents or changing the
-          chat.
+          The chat gets a house here. Keep prompting in Codex: Galaxi only reads
+          what is recorded, and never changes the chat.
         </p>
         {loading ? (
-          <p>Finding chats for this repository…</p>
+          <p>Looking for this repository’s chats</p>
         ) : (
-          chats.map((c) => (
-            <button
-              className="watch-choice"
-              key={c.id}
-              onClick={() => setId(c.id)}
-              aria-pressed={id === c.id}
-            >
-              {c.name}
-              <small>{c.id}</small>
-            </button>
-          ))
+          !!chats.length && (
+            <div className="watch-choices">
+              {chats.map((c) => (
+                <button
+                  className="watch-choice"
+                  key={c.id}
+                  onClick={() => setId(c.id)}
+                  aria-pressed={id === c.id}
+                >
+                  {c.name}
+                  <small>{c.id.slice(-8)}</small>
+                </button>
+              ))}
+            </div>
+          )
         )}
         <label>
-          Chat ID
+          Or paste a chat ID
           <input
             aria-label="Codex chat ID"
             value={id}
             onChange={(e) => setId(e.target.value)}
-            placeholder="Paste a Codex thread UUID"
+            placeholder="0199c1f2-7d10-7a52-9d2e-3f1b8c5a1e01"
           />
         </label>
         {error && <p role="alert">{error}</p>}
@@ -85,7 +90,29 @@ export function WatchDialog({
   );
 }
 
-function RecordedItems({ activity }: { activity: ObservedChat["activity"] }) {
+const LABELS: Record<string, string> = {
+  userMessage: "You",
+  agentMessage: "Codex",
+  fileChange: "Edited",
+  plan: "Plan",
+  mcpToolCall: "Tool",
+  dynamicToolCall: "Tool",
+  collabAgentToolCall: "Handed over",
+};
+const ICONS: Record<string, "file" | "plan" | "note" | "tool"> = {
+  fileChange: "file",
+  plan: "plan",
+  userMessage: "note",
+  agentMessage: "note",
+};
+
+function RecordedItems({
+  activity,
+  tab,
+}: {
+  activity: ObservedChat["activity"];
+  tab: string;
+}) {
   return (
     <>
       {activity.map((a) => {
@@ -93,58 +120,76 @@ function RecordedItems({ activity }: { activity: ObservedChat["activity"] }) {
           const failed =
             a.status === "failed" ||
             (a.exitCode !== undefined && a.exitCode !== 0);
-          const status = failed
-            ? "failed"
-            : a.status === "completed"
-              ? "completed"
-              : a.status || "Recorded";
+          const status = failed ? "failed" : a.status || "recorded";
           return (
             <article key={a.id} className="observed-item commandExecution">
+              <Icon name="terminal" size={16} />
               <details className="command-card">
                 <summary>
-                  <span>↳ Terminal</span>
+                  <code>{a.message}</code>
                   <span
-                    className={`badge ${failed ? "failed" : status === "completed" ? "completed" : "running"}`}
+                    className="badge"
+                    data-tone={
+                      failed
+                        ? "bad"
+                        : status === "completed" && a.exitCode === 0
+                          ? "good"
+                          : undefined
+                    }
                   >
                     {status}
                     {a.exitCode !== undefined ? ` · exit ${a.exitCode}` : ""}
                   </span>
-                  <code>{a.message}</code>
                 </summary>
-                <pre>{a.message}</pre>
-                {a.output && (
-                  <details>
-                    <summary>Command output</summary>
-                    <pre>{a.output}</pre>
-                  </details>
+                {a.message.length > 48 && <pre>{a.message}</pre>}
+                {a.output ? (
+                  <pre>{a.output}</pre>
+                ) : (
+                  <p className="muted">No output recorded.</p>
                 )}
               </details>
             </article>
           );
         }
-        const label =
-          {
-            userMessage: "You",
-            agentMessage: "Codex",
-            fileChange: "File edit",
-            plan: "Plan",
-            mcpToolCall: "Tool",
-            dynamicToolCall: "Tool",
-            collabAgentToolCall: "Delegation",
-          }[a.kind] || "Recorded activity";
+        if (a.kind === "fileChange") {
+          const { added, removed } = patchSize(a.output);
+          return (
+            <article key={a.id} className="observed-item fileChange">
+              <Icon name="file" size={16} />
+              <details open={tab === "Changes"}>
+                <summary>
+                  <code>{a.message.replace(/^Changed: /, "")}</code>
+                  {(added > 0 || removed > 0) && (
+                    <span className="patch-size">
+                      <span data-line="added">+{added}</span>{" "}
+                      <span data-line="removed">−{removed}</span>
+                    </span>
+                  )}
+                </summary>
+                {a.output ? (
+                  <Patch text={a.output} />
+                ) : (
+                  <p className="muted">No patch recorded for this edit.</p>
+                )}
+              </details>
+            </article>
+          );
+        }
         return (
           <article key={a.id} className={`observed-item ${a.kind}`}>
-            <small>
-              {label}
-              {a.status ? ` · ${a.status}` : ""}
-            </small>
-            <p>{a.message}</p>
-            {a.output && (
-              <details>
-                <summary>Recorded output or patch</summary>
-                <pre>{a.output}</pre>
-              </details>
+            {tab !== "Chat" && (
+              <Icon name={ICONS[a.kind] || "tool"} size={16} />
             )}
+            <div>
+              <small>{LABELS[a.kind] || "Recorded"}</small>
+              <Prose text={a.message} />
+              {a.output && (
+                <details>
+                  <summary>Recorded output</summary>
+                  <pre>{a.output}</pre>
+                </details>
+              )}
+            </div>
           </article>
         );
       })}
@@ -156,10 +201,13 @@ export function WatchedChat({
   chat,
   tab,
   load,
+  named,
   onTabChange,
   onRefresh,
 }: {
   chat: ObservedChat;
+  /** Show the chat's name, when no house above already does. */
+  named?: boolean;
   tab: string;
   load: (path: string) => Promise<any>;
   onTabChange: (tab: string) => void;
@@ -266,56 +314,17 @@ export function WatchedChat({
       aria-busy={loading}
     >
       <div className="watch-summary">
-        <div className="watch-sync-row">
-          <span
-            className={`badge ${!chat.connected ? "failed" : stale ? "waiting" : "running"}`}
-          >
-            {!chat.connected
-              ? "● Disconnected"
-              : stale
-                ? "● Updates delayed"
-                : "● Live mirror"}
-          </span>
-          <button
-            className="text-button"
-            disabled={refreshing}
-            onClick={async () => {
-              setRefreshing(true);
-              try {
-                await onRefresh();
-              } finally {
-                setRefreshing(false);
-              }
-            }}
-          >
-            {refreshing ? "Refreshing…" : "↻ Refresh"}
-          </button>
-        </div>
-        <h3>{chat.name}</h3>
-        <small role="status">
-          {age === undefined
-            ? "Waiting for first update"
-            : `Checked ${age < 2 ? "just now" : `${age}s ago`}`}{" "}
-          · Recorded Codex activity
-        </small>
-        {chat.error && <p role="alert">{chat.error}</p>}
-      </div>
-      {tab !== "History" && (
-        <div className="turn-scope">
-          <label htmlFor="watched-turn">
-            {historical
-              ? "Viewing a past turn"
-              : tab === "Chat"
-                ? "Recent conversation · latest turn is live"
-                : "Latest turn · updates automatically"}
-          </label>
+        {named && <h3>{chat.name}</h3>}
+        {tab !== "History" ? (
           <select
             id="watched-turn"
             aria-label="Recorded turn"
             value={historical ? turnId : ""}
             onChange={(e) => setTurnId(e.target.value)}
           >
-            <option value="">Latest turn (live)</option>
+            <option value="">
+              {tab === "Chat" ? "Whole conversation" : "Latest turn"}
+            </option>
             {history
               .filter((t) => t.id !== chat.turnId)
               .map((t, i) => (
@@ -324,19 +333,50 @@ export function WatchedChat({
                 </option>
               ))}
           </select>
-          {historical && (
+        ) : (
+          <span className="summary-title">Recent turns</span>
+        )}
+        <span
+          className="sync"
+          data-state={!chat.connected ? "off" : stale ? "late" : "live"}
+        >
+          <span role="status">
+            {!chat.connected
+              ? "Disconnected"
+              : stale
+                ? "Updates delayed"
+                : "Live"}
+          </span>
+          {age !== undefined && age >= 2 && <span>, {ago(age)} ago</span>}
+        </span>
+        <button
+          className="icon-button"
+          title="Refresh"
+          aria-label="Refresh"
+          disabled={refreshing}
+          onClick={async () => {
+            setRefreshing(true);
+            try {
+              await onRefresh();
+            } finally {
+              setRefreshing(false);
+            }
+          }}
+        >
+          <Icon name="refresh" size={16} />
+        </button>
+        {chat.error && <p role="alert">{chat.error}</p>}
+        {historical && (
+          <p className="past-turn">
+            You’re reading a past turn.{" "}
             <button className="text-button" onClick={() => setTurnId("")}>
-              Return to latest turn →
+              Return to latest turn
             </button>
-          )}
-        </div>
-      )}
+          </p>
+        )}
+      </div>
       {tab === "History" ? (
         <div className="recorded-history">
-          <p className="muted">
-            Recent recorded turns for this house’s chat. Open a turn to inspect
-            its messages, changes and checks.
-          </p>
           {(history.length
             ? history
             : chat.turnId
@@ -359,15 +399,10 @@ export function WatchedChat({
                 onTabChange("Chat");
               }}
             >
-              <span className="badge">
-                {t.id === chat.turnId ? "Latest turn" : t.status}
-              </span>
               <strong>{t.prompt || "Recorded turn"}</strong>
               <small>
-                {t.startedAt
-                  ? new Date(t.startedAt).toLocaleString()
-                  : "Recorded in Codex"}{" "}
-                · Open turn ↗
+                {t.id === chat.turnId ? "Latest" : turnStatus(t.status)}
+                {t.startedAt ? `, ${when(t.startedAt)}` : ""}
               </small>
             </button>
           ))}
@@ -376,7 +411,7 @@ export function WatchedChat({
           )}
           {chat.historyHasMore && (
             <p className="muted">
-              Showing the 20 most recent turns. Older history remains in Codex.
+              These are the 20 most recent turns. Older ones are in Codex.
             </p>
           )}
         </div>
@@ -384,44 +419,45 @@ export function WatchedChat({
         <>
           {loading && (
             <p className="muted" role="status">
-              Loading recorded turn…
+              Opening this turn
             </p>
           )}
           {loadError && <p role="alert">{loadError}</p>}
           {tab === "Chat" &&
             !visible.some((a) => a.kind === "userMessage") &&
             (historical ? turn?.prompt : chat.prompt) && (
-              <div className="watched-prompt">
-                <div className="eyebrow">YOUR REQUEST</div>
-                <p>{historical ? turn?.prompt : chat.prompt}</p>
+              <div className="observed-item userMessage watched-prompt">
+                <div>
+                  <small>You</small>
+                  <Prose text={(historical ? turn?.prompt : chat.prompt)!} />
+                </div>
               </div>
             )}
-          {tab === "Changes" && (
-            <p className="view-note">
-              Recorded patches and file-writing commands for this turn.
-              Command-based edits may not include a patch.
-            </p>
-          )}
-          {tab === "Checks" && (
-            <p className="view-note">
-              Recorded verification commands and their reported exit codes. A
-              completed command alone does not verify the whole project.
-            </p>
-          )}
-          <RecordedItems activity={displayed} />
+          <RecordedItems activity={displayed} tab={tab} />
           {!loading && !loadError && !displayed.length && (
             <p className="muted">
               {tab === "Checks"
-                ? "No verification commands recorded for this turn yet."
+                ? "No checks were run in this turn yet."
                 : tab === "Changes"
-                  ? "No file changes recorded for this turn yet."
-                  : "No recorded items in this view yet."}
+                  ? "No files were changed in this turn yet."
+                  : "Nothing recorded here yet."}
             </p>
           )}
           {(historical ? archived?.truncated : chat.activityTruncated) && (
             <p className="view-note">
-              Showing the latest 100 recorded items in this turn. Earlier items
-              remain in Codex.
+              These are the latest 100 items in this turn. Earlier ones are in
+              Codex.
+            </p>
+          )}
+          {tab === "Changes" && !!displayed.length && (
+            <p className="view-note">
+              Edits made by a command may not include a patch.
+            </p>
+          )}
+          {tab === "Checks" && !!displayed.length && (
+            <p className="view-note">
+              These are the checks Codex ran. Passing them doesn’t prove the
+              whole project works.
             </p>
           )}
         </>
@@ -429,3 +465,14 @@ export function WatchedChat({
     </div>
   );
 }
+
+const ago = (s: number) =>
+  s < 60
+    ? `${s}s`
+    : s < 3600
+      ? `${Math.floor(s / 60)} min`
+      : `${Math.floor(s / 3600)} h`;
+const turnStatus = (status: string) =>
+  ({ completed: "Finished", inProgress: "In progress", failed: "Failed" })[
+    status
+  ] || "Recorded";
