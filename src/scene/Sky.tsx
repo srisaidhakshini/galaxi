@@ -58,7 +58,7 @@ void main() {
     vec2 start = vec2(facing - path.x * (0.02 + luck.y * 0.07), 0.13 + luck.y * 0.14);
     vec2 here = vec2((fract(az - start.x + 0.5) - 0.5) * 6.28, el - start.y);
     float along = dot(here, path), head = since * 0.85;
-    float trail = smoothstep(head - 0.3, head, along) * step(along, head);
+    float trail = step(0.02, since) * smoothstep(head - 0.3, head, along) * step(along, head);
     col += trail * smoothstep(0.0032, 0.0, abs(dot(here, vec2(-path.y, path.x)))) * smoothstep(0.75, 0.35, since) * smoothstep(0.75, 1.0, uNight);
   }
 

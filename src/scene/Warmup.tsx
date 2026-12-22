@@ -9,19 +9,26 @@ import { useThree } from "@react-three/fiber";
 export function Warmup({ onReady }: { onReady: () => void }) {
   const { gl, scene, camera } = useThree();
   useEffect(() => {
-    let live = true;
-    const done = () => {
-      clearTimeout(late);
-      if (live) onReady();
-    };
-    // A driver that never reports back must not keep the village hidden.
-    const late = setTimeout(done, 12_000);
+    const began = performance.now();
+    let next: ReturnType<typeof setTimeout>;
     gl.debug.checkShaderErrors = import.meta.env.DEV;
-    gl.compileAsync(scene, camera).then(done, done);
-    return () => {
-      live = false;
-      clearTimeout(late);
+    // Like three's own compileAsync, but it stops when the page moves on and
+    // does not trip over materials that were removed while it waited.
+    const waiting = gl.compile(scene, camera);
+    const look = () => {
+      for (const material of waiting) {
+        const { currentProgram } = gl.properties.get(material) as {
+          currentProgram?: { isReady: () => boolean };
+        };
+        if (!currentProgram || currentProgram.isReady())
+          waiting.delete(material);
+      }
+      // A driver that never reports back must not keep the village hidden.
+      if (!waiting.size || performance.now() - began > 12_000) onReady();
+      else next = setTimeout(look, 10);
     };
+    next = setTimeout(look, 10);
+    return () => clearTimeout(next);
   }, []);
   return null;
 }
