@@ -1,0 +1,9 @@
+Galaxi launch film, 20 seconds. Voice: en-IN-NeerjaNeural (edge-tts)
+
+0.2s   Your coding agent is busy.
+2.7s   Doing what, exactly?
+5.2s   Meet Galaxi, a village for your Codex chats.
+8.2s   Every chat gets a house that grows.
+11.2s  Step inside for the chat, the changes and the checks.
+14.7s  And you decide what lands.
+17.2s  Galaxi, a little world for your big ideas.

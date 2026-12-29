@@ -1,0 +1,59 @@
+1
+00:00:00,300 --> 00:00:01,966
+Your AI coding agent is busy.
+
+2
+00:00:01,966 --> 00:00:05,700
+But across all those chats, do you actually know what it's doing?
+
+3
+00:00:07,000 --> 00:00:10,500
+Meet Galaxi: a living 3D village for your Codex projects.
+
+4
+00:00:12,300 --> 00:00:16,137
+Every chat gets its own house. The more you prompt, the more it grows.
+
+5
+00:00:16,137 --> 00:00:19,700
+And when there's work happening, you'll see the builders on site.
+
+6
+00:00:21,300 --> 00:00:25,921
+Step inside any house to see the real story: the conversation, the commands,
+
+7
+00:00:25,921 --> 00:00:29,752
+the file changes, and the checks, right down to the exit codes.
+
+8
+00:00:29,752 --> 00:00:33,400
+Need to look back? Open History and revisit recent requests.
+
+9
+00:00:34,600 --> 00:00:37,000
+Ready to build? Send a task from Galaxi.
+
+10
+00:00:37,000 --> 00:00:40,840
+Agents work in isolated copies of your project, your checks run,
+
+11
+00:00:40,840 --> 00:00:43,900
+and nothing touches your branch until you apply it.
+
+12
+00:00:45,300 --> 00:00:48,530
+Galaxi runs through a companion on your own computer.
+
+13
+00:00:48,530 --> 00:00:51,700
+View-only by default. Access you can revoke anytime.
+
+14
+00:00:53,000 --> 00:00:55,864
+Galaxi. A little world for your big ideas.
+
+15
+00:00:55,864 --> 00:00:57,500
+Open your village today.
