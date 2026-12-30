@@ -21,6 +21,7 @@
     "test:live-panels": "tsx scripts/live-panels-qa.ts",
     "test:outpost": "tsx scripts/outpost-qa.ts",
     "test:pairing": "npm run build && tsx scripts/pairing-browser-qa.ts",
+    "test:mac": "tsx scripts/mac-qa.ts",
     "desktop:prepare": "npm run build && node scripts/build-desktop.mjs",
     "desktop:build": "npm run desktop:prepare && electron-builder --config desktop/builder.cjs --win nsis --x64 --publish never"
   },

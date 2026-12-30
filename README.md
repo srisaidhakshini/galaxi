@@ -244,7 +244,7 @@ The browser scripts register a clearly named **QA Workshop** disposable reposito
 
 ## Current limits
 
-The initial installer targets Windows x64, is unsigned, and does not include automatic updates. macOS, Linux and Windows ARM installers are not provided. Desktop sign-in opens the Codex browser authentication flow; source users can use `codex login`.
+The initial installer targets Windows x64, is unsigned, and does not include automatic updates. macOS, Linux and Windows ARM installers are not provided. On a Mac, the website says so instead of offering the download and connection buttons. Desktop sign-in opens the Codex browser authentication flow; source users can use `codex login`.
 
 Automatic resume after controller restart, MCP elicitation forms, attachment upload, automated dependency installation, manual check editing after project registration, conflict resolution and automatic resource cleanup are not implemented. Conflicts preserve work and block the task; stop it before retrying. Checks are configured at registration; auto-detection currently covers npm scripts only.
 

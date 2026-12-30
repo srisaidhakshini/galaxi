@@ -31,6 +31,8 @@ import "@fontsource/ibm-plex-mono/latin-400.css";
 import "./interface.css";
 import { pairedMutationAllowed } from "../shared/companionPermissions";
 import { ApproveBrowser, DesktopSetup } from "./DesktopSetup";
+import { MacNotice } from "./MacNotice";
+import { onMac } from "./platform";
 const companion = new CompanionClient();
 async function api(path: string, body?: unknown) {
   return companion.request(path, body);
@@ -528,6 +530,7 @@ function App() {
         </p>
       </main>
     );
+  if (!connection && onMac()) return <MacNotice />;
   if (!connection)
     return (
       <ConnectCompanion
