@@ -90,14 +90,23 @@ export async function clean(cwd: string) {
       "Repository has uncommitted changes. Commit your work before starting an isolated task. Nothing was changed.",
     );
 }
-export async function worktree(
+// Git reads every worktree's files while adding one, and fails if it finds one
+// half-written. Each repository therefore adds its worktrees one at a time.
+const lastAdd = new Map<string, Promise<void>>();
+export function worktree(
   repo: string,
   path: string,
   branch: string,
   base: string,
 ) {
-  await mkdir(resolve(path, ".."), { recursive: true });
-  await git(repo, "worktree", "add", "-b", branch, path, base);
+  const add = async () => {
+    await mkdir(resolve(path, ".."), { recursive: true });
+    await git(repo, "worktree", "add", "-b", branch, path, base);
+  };
+  // Runs after the previous add whether that one worked or not.
+  const added = (lastAdd.get(repo) ?? Promise.resolve()).then(add, add);
+  lastAdd.set(repo, added);
+  return added;
 }
 export async function commit(cwd: string) {
   await git(cwd, "add", "--all");

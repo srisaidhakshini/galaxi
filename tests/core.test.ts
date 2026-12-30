@@ -6,7 +6,7 @@ import { resolve, join } from "node:path";
 import { Store } from "../server/store.ts";
 import { Controller } from "../server/controller.ts";
 import { Codex } from "../server/codex.ts";
-import { git } from "../server/git.ts";
+import { git, worktree } from "../server/git.ts";
 import {
   transition,
   validatePlan,
@@ -296,6 +296,37 @@ test("isolated concurrent workers integrate, pass checks, award once and explici
   await c.apply(t.id);
   assert.equal(t.applied, true);
   assert.equal(await readFile(join(root, "b.txt"), "utf8"), "b");
+  s.db.close();
+});
+test("worktrees in one repository are created one at a time, even after one fails", async () => {
+  // Git reads every worktree's files while adding one, so a half-made neighbour breaks it.
+  const { root, s } = await fixture();
+  const hooks = temp(),
+    log = join(hooks, "log.txt").replaceAll("\\", "/");
+  await mkdir(hooks, { recursive: true });
+  await writeFile(
+    join(hooks, "post-checkout"),
+    `#!/bin/sh\necho start >> "${log}"\nsleep 0.4\necho end >> "${log}"\n`,
+    { mode: 0o755 },
+  );
+  await git(root, "config", "core.hooksPath", hooks.replaceAll("\\", "/"));
+  const add = (name: string, base = "HEAD") =>
+    worktree(root, join(temp(), name), `test-${name}`, base);
+  const results = await Promise.allSettled([
+    add("a"),
+    add("b", "no-such-commit"),
+    add("c"),
+  ]);
+  assert.deepEqual(
+    results.map((r) => r.status),
+    ["fulfilled", "rejected", "fulfilled"],
+  );
+  assert.deepEqual((await readFile(log, "utf8")).trim().split(/\s+/), [
+    "start",
+    "end",
+    "start",
+    "end",
+  ]);
   s.db.close();
 });
 test("failed required check prevents success and upgrade", async () => {
