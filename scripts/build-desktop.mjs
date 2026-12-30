@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { cp, mkdir, readFile, writeFile, readdir } from "node:fs/promises";
+import { cp, mkdir, readFile, rm, writeFile, readdir } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -10,6 +10,8 @@ if (!process.version.startsWith("v24."))
   throw Error("Build the companion with Node.js 24.x.");
 const runtime = resolve(".local/desktop-runtime"),
   app = resolve(".local/desktop-app");
+// Start empty, so files from earlier builds never end up in the installer.
+await rm(runtime, { recursive: true, force: true });
 await mkdir(runtime, { recursive: true });
 await mkdir(app, { recursive: true });
 await mkdir(app + "/node_modules", { recursive: true });
